@@ -1,13 +1,7 @@
 import { isValidSlug, slugify, uniqueSlug } from '@colanode/core';
 
 // Node types that get their own readable address in a published wiki.
-export const WIKI_ROUTABLE_TYPES = new Set([
-  'page',
-  'category',
-  'folder',
-  'database',
-  'record',
-]);
+export const WIKI_ROUTABLE_TYPES = new Set(['page', 'category', 'folder']);
 
 export interface WikiTreeNode {
   id: string;

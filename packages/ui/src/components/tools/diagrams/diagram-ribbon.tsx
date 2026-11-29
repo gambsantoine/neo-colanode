@@ -128,6 +128,7 @@ export const DiagramRibbon = (props: DiagramRibbonProps) => {
     <Ribbon
       value={tab}
       onValueChange={setTab}
+      title={`${props.language.name} editor`}
       status={status}
       tabs={[
         {

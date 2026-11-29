@@ -33,7 +33,7 @@
 - **draw.io local** : éditeur draw.io embarqué dans l'application (menu *Outils*), sans `embed.diagrams.net` ni autre service externe. Il est téléchargé une seule fois au build avec `npm run fetch:drawio -w @colanode/scripts` (version et empreinte figées dans `scripts/src/drawio/index.ts`).
 - **Titre et catégories des pages** : titre modifiable en haut de la page et catégories (`#tag`) propres au workspace, utilisables dans la recherche (Ctrl/Cmd+K) : `#infra sauvegarde`.
 - **Volet d'informations des pages** : un bouton ouvre à droite les tags, l'emplacement, l'auteur, les dates, le nombre de mots, le temps de lecture et les sous-pages ; les dates de création et de modification s'affichent sous le titre.
-- **Wikis publiables** : type d'espace dédié à la documentation (pages, catégories, dossiers, bases, sans canaux), publiable par **lien d'accès secret** ou à une **adresse publique lisible** (`/wiki/doc-produit/guides/premiers-pas`). Le serveur rend les pages en HTML façon documentation technique : navigation, sommaire, recherche, images, bases en lecture seule, diagrammes PlantUML ; les anciennes adresses redirigent après un renommage.
+- **Wikis publiables** : type d'espace dédié à la documentation (pages, catégories, dossiers, sans canaux ni bases de données), publiable par **lien d'accès secret** ou à une **adresse publique lisible** (`/wiki/doc-produit/guides/premiers-pas` dans l'application web). Le serveur ne fait que servir le **contenu** en JSON ; l'affichage (navigation, sommaire, images, menu mobile) est assuré par l'application web sous `/wiki` (ni recherche ni formulaire : un wiki s'ouvre par son lien secret `/wiki/_/s/<chaîne aléatoire>` ou, s'il est public, par son adresse unique) ; les anciennes adresses d'une page renommée continuent de fonctionner. Les couleurs (accent, fond, texte) se règlent dans les paramètres de publication du wiki. Les diagrammes PlantUML sont affichés sous forme de code source.
 - **Pseudo** : choisi à l'inscription (généré pour les comptes existants), il remplace le vrai nom sur les pages publiques.
 - **Export PDF / impression** : export d'une page en PDF (A4) sur desktop, impression via une iframe isolée sur le web ; les diagrammes PlantUML sont inclus.
 - **API publique REST** (`/api`) : workspaces, espaces, nœuds et documents, avec pagination et versioning, authentifiée par **clé API** (`Authorization: Bearer …`).
@@ -110,7 +110,13 @@ Les variables d'environnement ne surchargent pas les champs de configuration cla
 
 #### Wikis publics
 
-Les wikis publiés sont servis par le serveur API, sous `/wiki/…` (et `/s/…` pour les liens d'accès) : aucune règle de proxy supplémentaire n'est nécessaire. En production, renseignez `publicUrl` dans `config.json` (ex. `"publicUrl": "https://api.exemple.fr"`) : l'adresse canonique, le sitemap et les liens d'accès ne dépendent alors plus de l'en-tête `Host` de la requête.
+L'application web (`apps/web`) affiche les wikis publiés sous `/wiki/<adresse>/…` ; le serveur API ne fournit que le contenu, en JSON, sous `<serveur>/public/wikis/<adresse>/…` (pas de HTML, pas de cookie : le secret d'un lien d'accès voyage dans l'en-tête `X-Wiki-Token`, gardé par le navigateur du lecteur).
+
+- Renseignez `web.domain` (et `web.protocol`) dans `config.json` : les adresses des wikis et les liens d'accès (`/wiki/_/s/…`) pointent alors vers l'application web. Sans cela, ils pointent vers le serveur.
+- Ajoutez l'origine de l'application web à `cors.origin` (les lecteurs appellent l'API depuis le navigateur).
+- L'application web trouve le serveur via `VITE_WIKI_API_URL` (construction), à défaut via le premier serveur de `servers.json` (`COLANODE_SERVER_URL` dans l'image Docker), à défaut sur sa propre origine.
+- Le serveur web doit renvoyer `index.html` pour `/wiki/*` (déjà le cas de l'image Docker `apps/web`).
+- Les anciennes adresses `/wiki/…` et `/s/…` du serveur ne répondent plus.
 
 ### Lancer en local
 

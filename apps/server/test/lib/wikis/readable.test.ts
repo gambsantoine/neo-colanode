@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   sync: vi.fn(),
   render: vi.fn(),
-  texts: vi.fn(),
   publicationBySlug: vi.fn(),
 }));
 
@@ -18,8 +17,7 @@ vi.mock('@colanode/server/lib/wikis/version', () => ({
 vi.mock('@colanode/server/lib/wikis/service', () => ({
   loadPublishedWiki: mocks.load,
   syncWikiRoutes: mocks.sync,
-  renderWikiNodeContent: mocks.render,
-  loadWikiTexts: mocks.texts,
+  buildWikiNodeContent: mocks.render,
   fetchWikiPublicationBySlug: mocks.publicationBySlug,
 }));
 
@@ -30,7 +28,6 @@ const {
   getReadableWiki,
   getWikiNodeContent,
   getWikiNodeRender,
-  getWikiTexts,
 } = await import('@colanode/server/lib/wikis/readable');
 
 const publication = {
@@ -51,8 +48,8 @@ describe('readable wiki cache', () => {
   });
 
   it('loads a wiki once per version', async () => {
-    const first = await getReadableWiki(publication, '/wiki/docs');
-    const second = await getReadableWiki(publication, '/wiki/docs');
+    const first = await getReadableWiki(publication);
+    const second = await getReadableWiki(publication);
 
     expect(first).toBe(second);
     expect(mocks.load).toHaveBeenCalledTimes(1);
@@ -60,9 +57,9 @@ describe('readable wiki cache', () => {
 
     // Files of a page reuse the version for 2 seconds; pages never do.
     mocks.version.mockResolvedValue('v2');
-    expect(await getReadableWiki(publication, '/wiki/docs', true)).toBe(first);
+    expect(await getReadableWiki(publication, true)).toBe(first);
 
-    const third = await getReadableWiki(publication, '/wiki/docs');
+    const third = await getReadableWiki(publication);
     expect(third).not.toBe(first);
     expect(third?.version).toBe('v2');
     expect(mocks.load).toHaveBeenCalledTimes(2);
@@ -70,24 +67,24 @@ describe('readable wiki cache', () => {
 
   it('answers null when the workspace or the wiki is gone', async () => {
     mocks.version.mockResolvedValue(null);
-    expect(await getReadableWiki(publication, '/wiki/docs')).toBeNull();
+    expect(await getReadableWiki(publication)).toBeNull();
 
     clearReadableWikis();
     mocks.version.mockResolvedValue('v1');
     mocks.load.mockResolvedValue(null);
-    expect(await getReadableWiki(publication, '/wiki/docs')).toBeNull();
+    expect(await getReadableWiki(publication)).toBeNull();
   });
 
   it('still serves the wiki when the routes cannot be saved', async () => {
     mocks.sync.mockRejectedValue(new Error('db down'));
-    const entry = await getReadableWiki(publication, '/wiki/docs');
+    const entry = await getReadableWiki(publication);
     expect(entry?.wiki).toBe(wiki);
   });
 
-  it('caches rendered pages and refreshes them after the delay', async () => {
+  it('caches built pages and refreshes them after the delay', async () => {
     vi.useFakeTimers();
     try {
-      const entry = (await getReadableWiki(publication, '/wiki/docs'))!;
+      const entry = (await getReadableWiki(publication))!;
       mocks.render.mockResolvedValue({ title: 'A' });
 
       await getWikiNodeContent(entry, 'page1');
@@ -100,18 +97,6 @@ describe('readable wiki cache', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('loads search texts once, and again after a failure', async () => {
-    const entry = (await getReadableWiki(publication, '/wiki/docs'))!;
-    mocks.texts.mockRejectedValueOnce(new Error('boom'));
-    await expect(getWikiTexts(entry)).rejects.toThrow('boom');
-
-    const texts = new Map([['page1', 'hello']]);
-    mocks.texts.mockResolvedValue(texts);
-    expect(await getWikiTexts(entry)).toBe(texts);
-    expect(await getWikiTexts(entry)).toBe(texts);
-    expect(mocks.texts).toHaveBeenCalledTimes(2);
   });
 
   it('reuses a publication looked up by address for a short time', async () => {
@@ -139,8 +124,8 @@ describe('readable wiki cache', () => {
     expect(await getPublicationBySlug('docs', true)).toBe(publication);
   });
 
-  it('dates each render so that refreshed names change the page tag', async () => {
-    const entry = (await getReadableWiki(publication, '/wiki/docs'))!;
+  it('dates each build so that refreshed names change the page tag', async () => {
+    const entry = (await getReadableWiki(publication))!;
     mocks.render.mockResolvedValue({ title: 'A' });
 
     const first = await getWikiNodeRender(entry, 'page1');

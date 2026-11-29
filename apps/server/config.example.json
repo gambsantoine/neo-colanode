@@ -4,9 +4,10 @@
 
   "name": "Colanode Local",
   "web": {
-    "domain": "localhost:4000"
+    "domain": "localhost:4000",
+    "protocol": "http"
   },
-  "_publicUrl": "Public address of the server, used for the links of published wikis. Set it in production, e.g. https://api.example.com",
+  "_publicUrl": "Public address of the server, without the path prefix. Set it in production, e.g. https://api.example.com. Wikis are displayed by the web app (see web.domain).",
   "publicUrl": "http://localhost:3000",
   "mode": "standalone",
   "cors": {

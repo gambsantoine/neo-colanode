@@ -53,6 +53,7 @@ export const DrawioRibbon = ({
     <Ribbon
       value={tab}
       onValueChange={setTab}
+      title="draw.io editor"
       tabs={[
         {
           id: 'file',

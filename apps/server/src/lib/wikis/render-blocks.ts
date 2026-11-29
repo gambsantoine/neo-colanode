@@ -1,36 +1,33 @@
-import { Block, BlockLeaf, slugify, uniqueSlug } from '@colanode/core';
-import { escapeHtml, isSafeUrl } from '@colanode/server/lib/wikis/html';
+import {
+  Block,
+  BlockLeaf,
+  slugify,
+  uniqueSlug,
+  WikiBlock,
+  WikiFileRef,
+  WikiHeadingRef,
+  WikiInline,
+} from '@colanode/core';
+import { isSafeUrl } from '@colanode/server/lib/wikis/html';
 
 export interface WikiLinkTarget {
-  href: string;
+  // Path of the page inside the wiki ('' for its home).
+  path: string;
   name: string;
   type: string;
-}
-
-export interface WikiFileTarget {
-  href: string;
-  name: string;
-  mimeType: string;
-  size: number;
 }
 
 export interface BlockRenderContext {
   // Link to another node of the published wiki, null when it is not public.
   nodeLink: (nodeId: string) => WikiLinkTarget | null;
-  file: (fileId: string) => WikiFileTarget | null;
+  file: (fileId: string) => WikiFileRef | null;
   userName: (userId: string) => string | null;
-  // Read-only HTML of a database of the wiki, null when it is not public.
-  database: (databaseId: string) => string | null;
 }
 
-export interface WikiHeading {
-  id: string;
-  level: number;
-  text: string;
-}
+export type WikiHeading = WikiHeadingRef;
 
 export interface RenderedDocument {
-  html: string;
+  blocks: WikiBlock[];
   headings: WikiHeading[];
 }
 
@@ -50,17 +47,22 @@ const HEADING_LEVELS: Record<string, number> = {
   heading3: 4,
 };
 
-const formatSize = (size: number) => {
-  if (size < 1024) {
-    return `${size} o`;
-  }
+// Containers whose children are rendered as they are.
+const CONTAINER_TYPES = new Set([
+  'blockquote',
+  'bulletList',
+  'orderedList',
+  'listItem',
+  'taskList',
+  'taskItem',
+  'table',
+  'tableRow',
+  'tableHeader',
+  'tableCell',
+]);
 
-  if (size < 1024 * 1024) {
-    return `${(size / 1024).toFixed(0)} Ko`;
-  }
-
-  return `${(size / 1024 / 1024).toFixed(1)} Mo`;
-};
+const plainText = (leafs: BlockLeaf[] | null | undefined) =>
+  (leafs ?? []).map((leaf) => leaf.text ?? '').join('');
 
 class BlockRenderer {
   private readonly childrenByParent = new Map<string, Block[]>();
@@ -82,171 +84,169 @@ class BlockRenderer {
     }
   }
 
-  public renderChildren(parentId: string, depth = 0): string {
+  public renderChildren(parentId: string, depth = 0): WikiBlock[] {
     // Documents are shallow; the limit protects against corrupted cycles.
     if (depth > 50) {
-      return '';
+      return [];
     }
 
-    return (this.childrenByParent.get(parentId) ?? [])
-      .map((block) => this.renderBlock(block, depth))
-      .join('');
+    const rendered: WikiBlock[] = [];
+    for (const block of this.childrenByParent.get(parentId) ?? []) {
+      rendered.push(...this.renderBlock(block, depth));
+    }
+
+    return rendered;
   }
 
-  private renderBlock(block: Block, depth: number): string {
+  private renderBlock(block: Block, depth: number): WikiBlock[] {
     const children = () => this.renderChildren(block.id, depth + 1);
     const inline = () => this.renderLeafs(block.content);
 
     switch (block.type) {
       case 'paragraph':
-        return `<p>${inline()}</p>`;
+        return [{ type: 'paragraph', id: block.id, content: inline() }];
       case 'heading1':
       case 'heading2':
       case 'heading3': {
         const level = HEADING_LEVELS[block.type]!;
-        const text = (block.content ?? [])
-          .map((leaf) => leaf.text ?? '')
-          .join('');
-        const id = uniqueSlug(slugify(text) || 'section', this.headingIds);
-        this.headingIds.add(id);
-        this.headings.push({ id, level, text });
-        return `<h${level} id="${id}"><a class="anchor" href="#${id}" aria-hidden="true">#</a>${inline()}</h${level}>`;
+        const text = plainText(block.content);
+        const anchor = uniqueSlug(slugify(text) || 'section', this.headingIds);
+        this.headingIds.add(anchor);
+        this.headings.push({ id: anchor, level, text });
+        return [
+          {
+            type: 'heading',
+            id: block.id,
+            attrs: { level, anchor },
+            content: inline(),
+          },
+        ];
       }
-      case 'blockquote':
-        return `<blockquote>${children()}</blockquote>`;
-      case 'bulletList':
-        return `<ul>${children()}</ul>`;
-      case 'orderedList':
-        return `<ol>${children()}</ol>`;
-      case 'listItem':
-        return `<li>${children()}</li>`;
-      case 'taskList':
-        return `<ul class="tasks">${children()}</ul>`;
-      case 'taskItem': {
-        const checked = block.attrs?.checked === true;
-        return `<li class="task${checked ? ' done' : ''}"><span class="box" aria-label="${checked ? 'Fait' : 'À faire'}">${checked ? '✓' : ''}</span><div>${children()}</div></li>`;
-      }
-      case 'horizontalRule':
-        return '<hr>';
-      case 'codeBlock': {
-        const language =
-          typeof block.attrs?.language === 'string' ? block.attrs.language : '';
-        const code = (block.content ?? [])
-          .map((leaf) => leaf.text ?? '')
-          .join('');
-        const label = language
-          ? `<span class="code-lang">${escapeHtml(language)}</span>`
-          : '';
-        return `<div class="code">${label}<pre><code>${escapeHtml(code)}</code></pre></div>`;
-      }
-      case 'plantuml': {
-        const code =
-          typeof block.attrs?.code === 'string' ? block.attrs.code : '';
-        return `<figure class="plantuml"><pre data-plantuml><code>${escapeHtml(code)}</code></pre><figcaption>Diagramme PlantUML</figcaption></figure>`;
-      }
-      case 'table':
-        return `<div class="table"><table><tbody>${children()}</tbody></table></div>`;
-      case 'tableRow':
-        return `<tr>${children()}</tr>`;
+      case 'taskItem':
+        return [
+          {
+            type: 'taskItem',
+            id: block.id,
+            attrs: { checked: block.attrs?.checked === true },
+            children: children(),
+          },
+        ];
       case 'tableHeader':
       case 'tableCell': {
-        const tag = block.type === 'tableHeader' ? 'th' : 'td';
-        const colspan =
-          Number(block.attrs?.colspan) > 1
-            ? ` colspan="${Number(block.attrs?.colspan)}"`
-            : '';
-        const rowspan =
-          Number(block.attrs?.rowspan) > 1
-            ? ` rowspan="${Number(block.attrs?.rowspan)}"`
-            : '';
-        return `<${tag}${colspan}${rowspan}>${children()}</${tag}>`;
+        const attrs: Record<string, unknown> = {};
+        if (Number(block.attrs?.colspan) > 1) {
+          attrs.colspan = Number(block.attrs?.colspan);
+        }
+        if (Number(block.attrs?.rowspan) > 1) {
+          attrs.rowspan = Number(block.attrs?.rowspan);
+        }
+
+        return [
+          { type: block.type, id: block.id, attrs, children: children() },
+        ];
       }
-      case 'file':
-        return this.renderFile(block.id);
+      case 'horizontalRule':
+        return [{ type: 'horizontalRule', id: block.id }];
+      case 'codeBlock':
+        return [
+          {
+            type: 'codeBlock',
+            id: block.id,
+            attrs: {
+              language:
+                typeof block.attrs?.language === 'string'
+                  ? block.attrs.language
+                  : '',
+              code: plainText(block.content),
+            },
+          },
+        ];
+      case 'plantuml':
+        return [
+          {
+            type: 'plantuml',
+            id: block.id,
+            attrs: {
+              code:
+                typeof block.attrs?.code === 'string' ? block.attrs.code : '',
+            },
+          },
+        ];
+      case 'file': {
+        const file = this.context.file(block.id);
+        return file ? [{ type: 'file', id: block.id, file }] : [];
+      }
       case 'page':
       case 'folder': {
         const target = this.context.nodeLink(block.id);
-        if (!target) {
-          return '';
+        return target
+          ? [
+              {
+                type: 'nodeLink',
+                id: block.id,
+                link: {
+                  path: target.path,
+                  name: target.name,
+                  nodeType: target.type,
+                },
+              },
+            ]
+          : [];
+      }
+      case 'database':
+        // Databases are not allowed in wikis and never published.
+        return [];
+      default:
+        if (CONTAINER_TYPES.has(block.type)) {
+          return [{ type: block.type, id: block.id, children: children() }];
         }
 
-        return `<a class="node-link" href="${escapeHtml(target.href)}"><span class="node-type">${target.type === 'folder' ? 'Dossier' : 'Page'}</span>${escapeHtml(target.name)}</a>`;
-      }
-      case 'database': {
-        const html = this.context.database(block.id);
-        return html ?? '';
-      }
-      default:
         // Unknown containers still show their content.
         return children();
     }
   }
 
-  private renderFile(fileId: string): string {
-    const file = this.context.file(fileId);
-    if (!file) {
-      return '';
-    }
-
-    if (INLINE_IMAGE_TYPES.has(file.mimeType)) {
-      return `<figure class="image"><img src="${escapeHtml(file.href)}" alt="${escapeHtml(file.name)}" loading="lazy"></figure>`;
-    }
-
-    return `<a class="file" href="${escapeHtml(file.href)}" download><span class="file-name">${escapeHtml(file.name)}</span><span class="file-size">${formatSize(file.size)}</span></a>`;
+  private renderLeafs(leafs: BlockLeaf[] | null | undefined): WikiInline[] {
+    return (leafs ?? []).map((leaf) => this.renderLeaf(leaf));
   }
 
-  private renderLeafs(leafs: BlockLeaf[] | null | undefined): string {
-    if (!leafs) {
-      return '';
-    }
-
-    return leafs.map((leaf) => this.renderLeaf(leaf)).join('');
-  }
-
-  private renderLeaf(leaf: BlockLeaf): string {
+  private renderLeaf(leaf: BlockLeaf): WikiInline {
     if (leaf.type === 'hardBreak') {
-      return '<br>';
+      return { type: 'hardBreak' };
     }
 
     if (leaf.type === 'mention') {
       const target =
         typeof leaf.attrs?.target === 'string' ? leaf.attrs.target : null;
-      const name = target ? this.context.userName(target) : null;
-      return `<span class="mention">@${escapeHtml(name ?? 'utilisateur')}</span>`;
+      return {
+        type: 'mention',
+        name: (target ? this.context.userName(target) : null) ?? 'utilisateur',
+      };
     }
 
-    let html = escapeHtml(leaf.text ?? '');
-    for (const mark of leaf.marks ?? []) {
-      switch (mark.type) {
-        case 'bold':
-          html = `<strong>${html}</strong>`;
-          break;
-        case 'italic':
-          html = `<em>${html}</em>`;
-          break;
-        case 'underline':
-          html = `<u>${html}</u>`;
-          break;
-        case 'strike':
-          html = `<s>${html}</s>`;
-          break;
-        case 'code':
-          html = `<code>${html}</code>`;
-          break;
-        case 'highlight':
-          html = `<mark>${html}</mark>`;
-          break;
-        case 'link':
-          if (isSafeUrl(mark.attrs?.href)) {
-            html = `<a href="${escapeHtml(mark.attrs!.href)}" rel="noopener noreferrer nofollow">${html}</a>`;
-          }
-          break;
-        default:
-          break;
+    const marks = (leaf.marks ?? []).flatMap((mark) => {
+      if (mark.type === 'link') {
+        // Only http(s) and mailto links are kept on public pages.
+        return isSafeUrl(mark.attrs?.href)
+          ? [{ type: 'link', href: mark.attrs!.href as string }]
+          : [];
       }
-    }
 
-    return html;
+      return [
+        'bold',
+        'italic',
+        'underline',
+        'strike',
+        'code',
+        'highlight',
+      ].includes(mark.type)
+        ? [{ type: mark.type }]
+        : [];
+    });
+
+    return marks.length > 0
+      ? { text: leaf.text ?? '', marks }
+      : { text: leaf.text ?? '' };
   }
 }
 
@@ -256,10 +256,10 @@ export const renderDocumentBlocks = (
   context: BlockRenderContext
 ): RenderedDocument => {
   if (!blocks) {
-    return { html: '', headings: [] };
+    return { blocks: [], headings: [] };
   }
 
   const renderer = new BlockRenderer(blocks, context);
-  const html = renderer.renderChildren(documentId);
-  return { html, headings: renderer.headings };
+  const rendered = renderer.renderChildren(documentId);
+  return { blocks: rendered, headings: renderer.headings };
 };

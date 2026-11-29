@@ -1,88 +1,69 @@
-import { randomBytes } from 'crypto';
-import fs from 'fs';
-import { createRequire } from 'module';
-import path from 'path';
-
 import { FastifyPluginCallback, FastifyReply, FastifyRequest } from 'fastify';
 
-import { isValidWikiSlug } from '@colanode/core';
+import {
+  isValidWikiSlug,
+  WikiAccessResolveOutput,
+  WikiPageOutput,
+  WikiSiteOutput,
+} from '@colanode/core';
 import { database } from '@colanode/server/data/database';
 import { SelectWikiPublication } from '@colanode/server/data/schema';
-import { generateOrigin } from '@colanode/server/lib/fastify';
 import { createLogger } from '@colanode/server/lib/logger';
-import {
-  isPublicIpRateLimited,
-  isPublicSearchRateLimited,
-} from '@colanode/server/lib/rate-limits';
+import { isPublicIpRateLimited } from '@colanode/server/lib/rate-limits';
 import { storage } from '@colanode/server/lib/storage';
-import { escapeHtml } from '@colanode/server/lib/wikis/html';
-import {
-  buildWikiCsp,
-  renderWikiPage,
-} from '@colanode/server/lib/wikis/layout';
+import { buildWikiNav, getWikiPager } from '@colanode/server/lib/wikis/nav';
 import { normalizeWikiPath } from '@colanode/server/lib/wikis/paths';
 import {
-  buildWikiPathPrefix,
+  mapWikiColors,
   parseWikiLinkToken,
-  readCookie,
   verifyWikiLinkToken,
-  wikiAccessCookieName,
-  wikiAccessCookiePath,
 } from '@colanode/server/lib/wikis/publications';
 import {
   getPublicationBySlug,
   getReadableWiki,
   getWikiNodeRender,
-  getWikiTexts,
   ReadableWiki,
 } from '@colanode/server/lib/wikis/readable';
 import { INLINE_IMAGE_TYPES } from '@colanode/server/lib/wikis/render-blocks';
 import {
+  findWikiHome,
   isPublicFile,
   resolveWikiPath,
-  searchWiki,
-  wikiHref,
+  toFileRef,
+  wikiPath,
 } from '@colanode/server/lib/wikis/service';
 
 const logger = createLogger('server:wiki');
 
-const PLANTUML_ASSETS = new Set(['plantuml.js', 'viz-global.js', 'themes.js']);
-
-// The PlantUML engine is rendered in the reader's browser. It is optional:
-// without the package, diagrams stay as source code.
-const resolvePlantUmlDir = (): string | null => {
-  try {
-    const require = createRequire(import.meta.url);
-    return path.dirname(require.resolve('@plantuml/core/package.json'));
-  } catch {
-    return null;
-  }
-};
-
-const plantUmlDir = resolvePlantUmlDir();
-
-const setPageHeaders = (
-  reply: FastifyReply,
-  nonce: string,
-  indexable: boolean
-) => {
-  reply.header('Content-Security-Policy', buildWikiCsp(nonce));
-  reply.header('X-Content-Type-Options', 'nosniff');
-  reply.header('Referrer-Policy', 'same-origin');
-  reply.header('Cache-Control', indexable ? 'no-cache' : 'private, no-cache');
-  if (!indexable) {
-    reply.header('X-Robots-Tag', 'noindex, nofollow');
-  }
-};
+// Readers of a wiki published by link send the secret in this header (the
+// web app keeps it per wiki): there is no cookie, the web app and the
+// server can live on different domains.
+export const WIKI_TOKEN_HEADER = 'x-wiki-token';
 
 const sendNotFound = (reply: FastifyReply) => {
-  reply.header('X-Robots-Tag', 'noindex, nofollow');
-  return reply
-    .code(404)
-    .type('text/html; charset=utf-8')
-    .send(
-      '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page introuvable</title></head><body style="font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem"><h1>Page introuvable</h1><p>Cette page n\'existe pas, n\'est plus publiée, ou demande un lien d\'accès.</p></body></html>'
-    );
+  return reply.code(404).send({
+    code: 'wiki_not_found',
+    message:
+      'This page does not exist, is no longer published, or needs an access link.',
+  });
+};
+
+const setCacheHeaders = (
+  reply: FastifyReply,
+  publication: SelectWikiPublication,
+  maxAge = 0
+) => {
+  const scope = publication.access === 'public' ? 'public' : 'private';
+  reply.header(
+    'Cache-Control',
+    maxAge > 0 ? `${scope}, max-age=${maxAge}` : `${scope}, no-cache`
+  );
+  reply.header('X-Content-Type-Options', 'nosniff');
+};
+
+const readToken = (request: FastifyRequest): string | null => {
+  const value = request.headers[WIKI_TOKEN_HEADER];
+  return typeof value === 'string' && value.length > 0 ? value : null;
 };
 
 const hasReaderAccess = (
@@ -93,11 +74,7 @@ const hasReaderAccess = (
     return true;
   }
 
-  const token = readCookie(
-    request.headers.cookie,
-    wikiAccessCookieName(publication.wiki_id)
-  );
-  return verifyWikiLinkToken(publication, token);
+  return verifyWikiLinkToken(publication, readToken(request));
 };
 
 // Loads a published wiki the reader may see, or null (answered as 404 so
@@ -116,7 +93,7 @@ const loadReadableWiki = async (
     return null;
   }
 
-  return getReadableWiki(publication, buildWikiPathPrefix(slug), reuse);
+  return getReadableWiki(publication, reuse);
 };
 
 const isRateLimitedSafely = async (
@@ -132,24 +109,24 @@ const isRateLimitedSafely = async (
   }
 };
 
-type WikiParams = { slug: string; '*'?: string };
+type WikiParams = { slug: string };
 
 export const wikiPublicRoutes: FastifyPluginCallback = (instance, _, done) => {
   instance.addHook('onRequest', async (request, reply) => {
     if (await isRateLimitedSafely(isPublicIpRateLimited, request.client.ip)) {
       return reply
         .code(429)
-        .type('text/plain')
-        .send('Trop de requêtes, réessayez dans quelques minutes.');
+        .send({ code: 'too_many_requests', message: 'Too many requests.' });
     }
   });
 
-  // Access link: stores the secret in a cookie limited to the wiki, then
-  // sends the reader to the readable address.
-  instance.get<{ Params: { token: string } }>(
-    '/s/:token',
+  // Finds the wiki an access link opens, so that a pasted link is enough.
+  instance.post<{ Body: { token?: unknown } }>(
+    '/public/wikis/access/resolve',
     async (request, reply) => {
-      const parsed = parseWikiLinkToken(request.params.token);
+      const token =
+        typeof request.body?.token === 'string' ? request.body.token : '';
+      const parsed = parseWikiLinkToken(token);
       if (!parsed) {
         return sendNotFound(reply);
       }
@@ -160,44 +137,103 @@ export const wikiPublicRoutes: FastifyPluginCallback = (instance, _, done) => {
         .where('wiki_id', '=', parsed.wikiId)
         .executeTakeFirst();
 
-      if (
-        !publication ||
-        !verifyWikiLinkToken(publication, request.params.token)
-      ) {
+      if (!publication || !verifyWikiLinkToken(publication, token)) {
         return sendNotFound(reply);
       }
 
-      const cookieName = wikiAccessCookieName(publication.wiki_id);
-      const secure = request.protocol === 'https' ? '; Secure' : '';
-      reply.header(
-        'Set-Cookie',
-        `${cookieName}=${encodeURIComponent(request.params.token)}; Path=${wikiAccessCookiePath()}; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 90}${secure}`
-      );
-      reply.header('Referrer-Policy', 'no-referrer');
-      reply.header('X-Robots-Tag', 'noindex, nofollow');
-      return reply.redirect(buildWikiPathPrefix(publication.slug), 302);
+      reply.header('Cache-Control', 'no-store');
+      const output: WikiAccessResolveOutput = { slug: publication.slug };
+      return output;
     }
   );
 
-  instance.get<{ Params: { slug: string; file: string } }>(
-    '/wiki/:slug/_assets/plantuml/:file',
+  // Wiki information and navigation. Also tells the reader whether its
+  // access link (if any) is accepted.
+  instance.get<{ Params: WikiParams }>(
+    '/public/wikis/:slug',
     async (request, reply) => {
-      if (!plantUmlDir || !PLANTUML_ASSETS.has(request.params.file)) {
-        return reply.code(404).send();
+      const entry = await loadReadableWiki(request, request.params.slug);
+      if (!entry) {
+        return sendNotFound(reply);
       }
 
-      const stream = fs.createReadStream(
-        path.join(plantUmlDir, request.params.file)
-      );
-      reply.header('Content-Type', 'text/javascript; charset=utf-8');
-      reply.header('Cache-Control', 'public, max-age=86400');
-      reply.header('X-Content-Type-Options', 'nosniff');
-      return reply.send(stream);
+      const { wiki } = entry;
+      const attributes = wiki.wiki.attributes as {
+        name?: string;
+        description?: string | null;
+      };
+      const homeId = findWikiHome(wiki);
+
+      setCacheHeaders(reply, wiki.publication);
+      const output: WikiSiteOutput = {
+        slug: wiki.publication.slug,
+        title: attributes.name?.trim() || 'Wiki',
+        description: attributes.description ?? null,
+        access: wiki.publication.access,
+        colors: mapWikiColors(wiki.publication),
+        homePath: homeId ? (wikiPath(wiki, homeId) ?? null) : null,
+        nav: buildWikiNav(wiki),
+      };
+      return output;
+    }
+  );
+
+  instance.get<{ Params: WikiParams; Querystring: { path?: string } }>(
+    '/public/wikis/:slug/page',
+    async (request, reply) => {
+      const entry = await loadReadableWiki(request, request.params.slug);
+      if (!entry) {
+        return sendNotFound(reply);
+      }
+
+      const { wiki } = entry;
+      const requested = normalizeWikiPath(request.query.path);
+      const resolution = await resolveWikiPath(wiki, requested);
+      if (resolution.type === 'not_found') {
+        return sendNotFound(reply);
+      }
+
+      // The page moved since the link was shared: the reader updates its
+      // address with the path returned here.
+      const path =
+        resolution.type === 'redirect'
+          ? resolution.path
+          : (wikiPath(wiki, resolution.nodeId) ?? '');
+      const nodeId =
+        resolution.type === 'redirect'
+          ? wiki.tree.nodes.get(resolution.path)!
+          : resolution.nodeId;
+
+      // Unchanged page: the browser keeps its copy. The build time is part
+      // of the tag so that refreshed user names reach returning readers.
+      const render = await getWikiNodeRender(entry, nodeId);
+      const etag = `W/"${entry.version}-${nodeId}-${render.at}"`;
+      reply.header('ETag', etag);
+      setCacheHeaders(reply, wiki.publication);
+      if (request.headers['if-none-match'] === etag) {
+        return reply.code(304).send();
+      }
+
+      const content = render.content;
+      const output: WikiPageOutput = {
+        path,
+        nodeId,
+        type: content.type,
+        title: content.title,
+        description: content.description,
+        updatedAt: content.updatedAt?.toISOString() ?? null,
+        headings: content.headings,
+        blocks: content.blocks,
+        children: content.children,
+        files: content.files,
+        ...getWikiPager(wiki, nodeId),
+      };
+      return output;
     }
   );
 
   instance.get<{ Params: { slug: string; fileId: string; name: string } }>(
-    '/wiki/:slug/_files/:fileId/:name',
+    '/public/wikis/:slug/files/:fileId/:name',
     async (request, reply) => {
       const entry = await loadReadableWiki(request, request.params.slug, true);
       const wiki = entry?.wiki ?? null;
@@ -219,184 +255,27 @@ export const wikiPublicRoutes: FastifyPluginCallback = (instance, _, done) => {
 
       try {
         const { stream } = await storage.download(upload.path);
-        const mimeType =
-          (file.attributes as { mimeType?: string }).mimeType ?? '';
-        const inline = INLINE_IMAGE_TYPES.has(mimeType);
-        const name = (file.attributes as { name?: string }).name ?? 'fichier';
+        const ref = toFileRef(file);
+        const inline = INLINE_IMAGE_TYPES.has(ref.mimeType);
 
-        // Only common images are shown in the page. Everything else, SVG
-        // included, is downloaded and never rendered on this origin.
+        // Only common images are displayed. Everything else, SVG included,
+        // is served as a download and never rendered.
         reply.header(
           'Content-Type',
-          inline ? mimeType : 'application/octet-stream'
+          inline ? ref.mimeType : 'application/octet-stream'
         );
         reply.header(
           'Content-Disposition',
-          `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`
+          `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(ref.name)}`
         );
-        reply.header('X-Content-Type-Options', 'nosniff');
         reply.header('Content-Security-Policy', "default-src 'none'; sandbox");
-        reply.header(
-          'Cache-Control',
-          wiki.publication.access === 'public'
-            ? 'public, max-age=300'
-            : 'private, max-age=300'
-        );
-        if (wiki.publication.access !== 'public') {
-          reply.header('X-Robots-Tag', 'noindex, nofollow');
-        }
+        setCacheHeaders(reply, wiki.publication, 300);
         return reply.send(stream);
       } catch {
         return sendNotFound(reply);
       }
     }
   );
-
-  instance.get<{ Params: { slug: string }; Querystring: { q?: string } }>(
-    '/wiki/:slug/_search',
-    async (request, reply) => {
-      const entry = await loadReadableWiki(request, request.params.slug);
-      const wiki = entry?.wiki ?? null;
-      if (!wiki) {
-        return sendNotFound(reply);
-      }
-
-      const query = String(request.query.q ?? '').slice(0, 200);
-      if (
-        query &&
-        (await isRateLimitedSafely(
-          isPublicSearchRateLimited,
-          request.client.ip
-        ))
-      ) {
-        return reply
-          .code(429)
-          .type('text/plain')
-          .send('Trop de recherches, réessayez dans quelques minutes.');
-      }
-
-      const results =
-        query && entry
-          ? await searchWiki(wiki, query, await getWikiTexts(entry))
-          : [];
-      const list = results
-        .map(
-          (result) =>
-            `<li><a href="${escapeHtml(result.href)}">${escapeHtml(result.title)}</a>${result.excerpt ? `<p>${escapeHtml(result.excerpt)}</p>` : ''}</li>`
-        )
-        .join('');
-      const contentHtml = !query
-        ? '<p class="muted">Saisissez un ou plusieurs mots dans la barre de recherche.</p>'
-        : results.length === 0
-          ? `<p class="muted">Aucun résultat pour « ${escapeHtml(query)} ».</p>`
-          : `<p class="muted">${results.length} résultat${results.length > 1 ? 's' : ''} pour « ${escapeHtml(query)} »</p><ul class="results">${list}</ul>`;
-
-      const nonce = randomBytes(16).toString('base64');
-      setPageHeaders(reply, nonce, false);
-      return reply.type('text/html; charset=utf-8').send(
-        renderWikiPage({
-          wiki,
-          nodeId: '',
-          title: 'Recherche',
-          contentHtml,
-          headings: [],
-          updatedAt: null,
-          description: null,
-          nonce,
-          canonicalUrl: null,
-          indexable: false,
-          searchQuery: query,
-          withPager: false,
-        })
-      );
-    }
-  );
-
-  instance.get<{ Params: { slug: string } }>(
-    '/wiki/:slug/sitemap.xml',
-    async (request, reply) => {
-      const entry = await loadReadableWiki(request, request.params.slug);
-      const wiki = entry?.wiki ?? null;
-      if (!wiki || wiki.publication.access !== 'public') {
-        return sendNotFound(reply);
-      }
-
-      const origin = generateOrigin(request);
-      const urls = [...wiki.tree.paths.keys()]
-        .map((id) => wikiHref(wiki, id))
-        .filter((href): href is string => href !== null)
-        .map((href) => `<url><loc>${escapeHtml(origin + href)}</loc></url>`)
-        .join('');
-
-      return reply
-        .type('application/xml; charset=utf-8')
-        .send(
-          `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`
-        );
-    }
-  );
-
-  const handlePage = async (
-    request: FastifyRequest<{ Params: WikiParams }>,
-    reply: FastifyReply
-  ) => {
-    const entry = await loadReadableWiki(request, request.params.slug);
-    const wiki = entry?.wiki ?? null;
-    if (!entry || !wiki) {
-      return sendNotFound(reply);
-    }
-
-    const requested = normalizeWikiPath(request.params['*']);
-    const resolution = await resolveWikiPath(wiki, requested);
-    if (resolution.type === 'not_found') {
-      return sendNotFound(reply);
-    }
-
-    if (resolution.type === 'redirect') {
-      const target = resolution.path
-        ? `${wiki.basePath}/${resolution.path}`
-        : wiki.basePath;
-      return reply.redirect(target, 301);
-    }
-
-    // Unchanged page: the browser keeps its copy. The render time is part
-    // of the tag so that refreshed user names reach returning readers.
-    const render = await getWikiNodeRender(entry, resolution.nodeId);
-    const content = render.content;
-    const etag = `W/"${entry.version}-${resolution.nodeId}-${render.at}"`;
-    reply.header('ETag', etag);
-    if (request.headers['if-none-match'] === etag) {
-      reply.header(
-        'Cache-Control',
-        wiki.publication.access === 'public' ? 'no-cache' : 'private, no-cache'
-      );
-      return reply.code(304).send();
-    }
-
-    const indexable = wiki.publication.access === 'public';
-    const href = wikiHref(wiki, resolution.nodeId);
-    const origin = generateOrigin(request);
-
-    const nonce = randomBytes(16).toString('base64');
-    setPageHeaders(reply, nonce, indexable);
-    return reply.type('text/html; charset=utf-8').send(
-      renderWikiPage({
-        wiki,
-        nodeId: resolution.nodeId,
-        title: content.title,
-        contentHtml: content.html,
-        headings: content.headings,
-        updatedAt: content.updatedAt,
-        description: content.description,
-        nonce,
-        canonicalUrl: indexable && href ? origin + href : null,
-        indexable,
-      })
-    );
-  };
-
-  instance.get<{ Params: WikiParams }>('/wiki/:slug', handlePage);
-  instance.get<{ Params: WikiParams }>('/wiki/:slug/*', handlePage);
 
   done();
 };

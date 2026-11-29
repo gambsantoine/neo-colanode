@@ -14,7 +14,6 @@ import {
   DiagramSaveDialog,
   DiagramSaveTarget,
 } from '@colanode/ui/components/tools/diagrams/diagram-save-dialog';
-import { DiagramToolBreadcrumb } from '@colanode/ui/components/tools/diagrams/diagram-tool-breadcrumb';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -442,11 +441,7 @@ export const DiagramToolContainer = ({
   const lineCount = code.split('\n').length;
 
   return (
-    <Container
-      type="full"
-      breadcrumb={<DiagramToolBreadcrumb language={language} />}
-      flush
-    >
+    <Container type="full" hideHeader fill>
       <div className="flex h-full flex-col">
         <DiagramRibbon
           language={language}
@@ -543,21 +538,21 @@ export const DiagramToolContainer = ({
           </div>
           <div
             className={cn(
-              'flex min-h-80 overflow-auto bg-background p-4 lg:h-full',
+              'relative min-h-80 overflow-hidden bg-background lg:h-full',
               layout === 'split' &&
                 'border-t border-input lg:border-t-0 lg:border-l',
               layout === 'code' && 'hidden'
             )}
           >
-            {/* m-auto centers the diagram while keeping overflow scrollable. */}
-            <div className="m-auto">
-              <DiagramPreview
-                language={language}
-                code={code}
-                debounceMs={300}
-                zoom={zoom}
-              />
-            </div>
+            <DiagramPreview
+              language={language}
+              code={code}
+              debounceMs={300}
+              zoom={zoom}
+              onZoomChange={setZoom}
+              interactive
+              className="absolute inset-0"
+            />
           </div>
         </div>
       </div>

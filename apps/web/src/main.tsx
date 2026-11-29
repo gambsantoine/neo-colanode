@@ -9,6 +9,7 @@ import { MobileNotSupported } from '@colanode/web/components/mobile-not-supporte
 import { ColanodeWorkerApi } from '@colanode/web/lib/types';
 import { isMobileDevice, isOpfsSupported } from '@colanode/web/lib/utils';
 import { Root } from '@colanode/web/root';
+import { isWikiPathname } from '@colanode/web/wiki/routes';
 import DedicatedWorker from '@colanode/web/workers/dedicated?worker';
 
 // Blocks scripts, plugins and external fetches in the printed document as a
@@ -88,6 +89,16 @@ const printHtmlInSandbox = (html: string): Promise<ExportToPdfResult> =>
   });
 
 const initializeApp = async () => {
+  // Published wikis are read by anyone, on any device: they do not need the
+  // local database, so they open before the compatibility checks.
+  if (isWikiPathname(window.location.pathname)) {
+    const { WikiApp } = await import('@colanode/web/wiki/wiki-app');
+    createRoot(document.getElementById('root') as HTMLElement).render(
+      <WikiApp />
+    );
+    return;
+  }
+
   const isMobile = isMobileDevice();
   if (isMobile) {
     const root = createRoot(document.getElementById('root') as HTMLElement);

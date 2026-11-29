@@ -35,6 +35,7 @@ import { cleanupCounterTriggers } from './00032-cleanup-counter-triggers';
 import { createApiKeysTable } from './00033-create-api-keys-table';
 import { createWikiTables } from './00034-create-wiki-tables';
 import { addAccountUsernames } from './00035-add-account-usernames';
+import { addWikiColors } from './00036-add-wiki-colors';
 
 export const databaseMigrations: Record<string, Migration> = {
   '00001_create_accounts_table': createAccountsTable,
@@ -76,4 +77,5 @@ export const databaseMigrations: Record<string, Migration> = {
   '00033_create_api_keys_table': createApiKeysTable,
   '00034_create_wiki_tables': createWikiTables,
   '00035_add_account_usernames': addAccountUsernames,
+  '00036_add_wiki_colors': addWikiColors,
 };

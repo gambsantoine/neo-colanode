@@ -2,8 +2,8 @@ import { ArrowLeftRight, Check, Copy, Download, Eraser } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 
 import { Container } from '@colanode/ui/components/layouts/containers/container';
-import { ToolBreadcrumb } from '@colanode/ui/components/tools/tool-breadcrumb';
 import { ToolSegmented } from '@colanode/ui/components/tools/tool-segmented';
+import { ToolTitleBar } from '@colanode/ui/components/tools/tool-title-bar';
 import { Button } from '@colanode/ui/components/ui/button';
 import { Checkbox } from '@colanode/ui/components/ui/checkbox';
 import { Label } from '@colanode/ui/components/ui/label';
@@ -76,12 +76,9 @@ export const JsonToolContainer = () => {
   };
 
   return (
-    <Container
-      type="full"
-      breadcrumb={<ToolBreadcrumb id="json" name="JSON / YAML formatter" />}
-      flush
-    >
+    <Container type="full" hideHeader fill>
       <div className="flex h-full flex-col">
+        <ToolTitleBar title="JSON / YAML formatter" />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-input bg-muted/30 px-3 py-2">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">Input</span>

@@ -3,16 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SelectWikiPublication } from '@colanode/server/data/schema';
 import {
   fetchWikiPublicationBySlug,
+  buildWikiNodeContent,
   findWikiHome,
   isPublicFile,
   loadPublishedWiki,
   PublishedWiki,
-  renderWikiNodeContent,
   resolveWikiPath,
-  searchWiki,
   syncWikiRoutes,
-  wikiFileHref,
-  wikiHref,
+  toFileRef,
+  wikiPath,
 } from '@colanode/server/lib/wikis/service';
 
 import {
@@ -44,15 +43,13 @@ vi.mock('@colanode/server/data/redis', async () => {
   return { redis: helpers.fakeRedis };
 });
 
-const BASE = '/wiki/docs';
-
 const publication = (extra: Record<string, unknown> = {}) =>
   buildPublication(extra) as SelectWikiPublication;
 
 const load = async (
   extra: Record<string, unknown> = {}
 ): Promise<PublishedWiki> => {
-  const wiki = await loadPublishedWiki(publication(extra), BASE);
+  const wiki = await loadPublishedWiki(publication(extra));
   if (!wiki) {
     throw new Error('wiki not loaded');
   }
@@ -97,7 +94,6 @@ describe('loadPublishedWiki', () => {
     const wiki = await load();
 
     expect(wiki.wiki.id).toBe(WIKI_ID);
-    expect(wiki.basePath).toBe(BASE);
     expect(wiki.nodes.has('chan')).toBe(false);
     expect(wiki.nodes.has('foreign')).toBe(false);
     expect(Object.fromEntries(wiki.tree.paths)).toEqual({
@@ -105,26 +101,22 @@ describe('loadPublishedWiki', () => {
       cat: 'guides',
       'page-install': 'guides/installation',
       'page-sub': 'guides/installation/details',
-      db: 'guides/tasks',
-      'rec-1': 'guides/tasks/first-task',
-      'rec-2': 'guides/tasks/second-task',
       'folder-empty': 'empty',
       'page-blank': 'page',
     });
     expect(wiki.tree.children.get('cat')!.map((child) => child.id)).toEqual([
       'page-install',
-      'db',
     ]);
   });
 
   it('returns null when the wiki node is missing or not a wiki', async () => {
     tables.nodes = tables.nodes!.filter((row) => row.id !== WIKI_ID);
-    expect(await loadPublishedWiki(publication(), BASE)).toBeNull();
+    expect(await loadPublishedWiki(publication())).toBeNull();
 
     resetDatabase({
       nodes: [node(WIKI_ID, 'page', null, { name: 'Not a wiki' })],
     });
-    expect(await loadPublishedWiki(publication(), BASE)).toBeNull();
+    expect(await loadPublishedWiki(publication())).toBeNull();
   });
 
   it('handles nodes without name, slug or index', async () => {
@@ -242,18 +234,34 @@ describe('resolveWikiPath', () => {
 });
 
 describe('links and files', () => {
-  it('builds node and file addresses', async () => {
+  it('builds the path of a node, null when it has no address', async () => {
     const wiki = await load();
-    expect(wikiHref(wiki, WIKI_ID)).toBe(BASE);
-    expect(wikiHref(wiki, 'cat')).toBe(`${BASE}/guides`);
-    expect(wikiHref(wiki, 'file-img')).toBeNull();
+    expect(wikiPath(wiki, WIKI_ID)).toBe('');
+    expect(wikiPath(wiki, 'cat')).toBe('guides');
+    expect(wikiPath(wiki, 'file-img')).toBeNull();
+  });
 
-    expect(wikiFileHref(wiki, wiki.nodes.get('file-pdf')!)).toBe(
-      `${BASE}/_files/file-pdf/guide%20%C3%A9.pdf`
-    );
-    expect(wikiFileHref(wiki, node('nameless', 'file', 'cat', {}))).toBe(
-      `${BASE}/_files/nameless/fichier`
-    );
+  it('describes a file for the reader', async () => {
+    const wiki = await load();
+    expect(toFileRef(wiki.nodes.get('file-pdf')!)).toEqual({
+      id: 'file-pdf',
+      name: 'guide é.pdf',
+      mimeType: 'application/pdf',
+      size: 10,
+      image: false,
+    });
+    expect(toFileRef(wiki.nodes.get('file-img')!).image).toBe(true);
+    // SVG can carry scripts: it is never an image of the page.
+    expect(
+      toFileRef(node('svg', 'file', 'cat', { mimeType: 'image/svg+xml' })).image
+    ).toBe(false);
+    expect(toFileRef(node('nameless', 'file', 'cat', {}))).toEqual({
+      id: 'nameless',
+      name: 'Sans titre',
+      mimeType: '',
+      size: 0,
+      image: false,
+    });
   });
 
   it('only exposes ready files of the wiki', async () => {
@@ -283,20 +291,23 @@ describe('findWikiHome', () => {
   });
 });
 
-describe('renderWikiNodeContent', () => {
-  it('renders the wiki root with its home page', async () => {
-    const wiki = await load({ home_node_id: 'page-install' });
-    const content = await renderWikiNodeContent(wiki, WIKI_ID);
+describe('buildWikiNodeContent', () => {
+  const build = async (nodeId: string, extra: Record<string, unknown> = {}) =>
+    buildWikiNodeContent(await load(extra), nodeId);
+
+  it('builds the wiki root from its home page', async () => {
+    const content = await build(WIKI_ID, { home_node_id: 'page-install' });
 
     expect(content.title).toBe('Docs');
+    expect(content.type).toBe('page');
     expect(content.description).toBe('Documentation');
-    expect(content.html).toContain('Getting started');
+    expect(content.blocks[0]).toMatchObject({ type: 'heading' });
     expect(content.headings).toEqual([
       { id: 'getting-started', level: 2, text: 'Getting started' },
     ]);
   });
 
-  it('renders the list of sections of a wiki without home page', async () => {
+  it('builds the list of sections of a wiki without home page', async () => {
     resetDatabase({
       nodes: [
         node(WIKI_ID, 'wiki', null, {}, { updated_at: new Date(5) }),
@@ -305,18 +316,23 @@ describe('renderWikiNodeContent', () => {
           name: 'a.txt',
           status: 1,
           mimeType: 'text/plain',
+          size: 3,
         }),
       ],
     });
-    const content = await renderWikiNodeContent(await load(), WIKI_ID);
+    const content = await build(WIKI_ID);
 
     expect(content.title).toBe('Sans titre');
+    expect(content.type).toBe('wiki');
     expect(content.description).toBeNull();
     expect(content.updatedAt).toEqual(new Date(5));
-    expect(content.html).toBe(
-      `<ul class="children"><li><a href="${BASE}/category">Sans titre</a></li></ul>` +
-        `<h2>Fichiers</h2><ul class="children files"><li><a href="${BASE}/_files/f/a.txt" download>a.txt</a></li></ul>`
-    );
+    expect(content.blocks).toEqual([]);
+    expect(content.children).toEqual([
+      { path: 'category', name: 'Sans titre', type: 'category' },
+    ]);
+    expect(content.files).toEqual([
+      { id: 'f', name: 'a.txt', mimeType: 'text/plain', size: 3, image: false },
+    ]);
   });
 
   it('shows usernames before real names on public pages', async () => {
@@ -326,183 +342,92 @@ describe('renderWikiNodeContent', () => {
     }));
     tables.accounts = [{ id: `acc-${ADMIN_ID}`, username: 'ada_l' }];
 
-    const content = await renderWikiNodeContent(await load(), 'page-install');
-    expect(content.html).toContain('@ada_l');
-    expect(content.html).not.toContain('Ada &lt;Admin&gt;');
+    const json = JSON.stringify(await build('page-install'));
+    expect(json).toContain('"name":"ada_l"');
+    expect(json).not.toContain('Ada <Admin>');
   });
 
-  it('renders a page with mentions, files, links, database and subpages', async () => {
-    const wiki = await load();
-    const content = await renderWikiNodeContent(wiki, 'page-install');
-    const html = content.html;
+  it('builds a page with mentions, files, links and subpages', async () => {
+    const content = await build('page-install');
 
     expect(content.title).toBe('Installation');
+    expect(content.type).toBe('page');
     expect(content.updatedAt).toEqual(new Date('2026-02-01T00:00:00Z'));
     expect(content.description).toBeNull();
-    // Mention resolved with the custom name, escaped.
-    expect(html).toContain('@Ada &lt;Admin&gt;');
-    expect(html).toContain('@utilisateur');
-    // Inline image, downloadable file, pending file hidden.
-    expect(html).toContain(
-      `<img src="${BASE}/_files/file-img/diagram.png" alt="diagram.png"`
-    );
-    expect(html).toContain(`href="${BASE}/_files/file-pdf/guide%20%C3%A9.pdf"`);
-    expect(html).not.toContain('pending.png');
-    // Link to a subpage, unknown pages are dropped.
-    expect(html).toContain(
-      `<a class="node-link" href="${BASE}/guides/installation/details"><span class="node-type">Page</span>Details</a>`
-    );
-    // Inline database block.
-    expect(html).toContain(
-      `<figcaption><a href="${BASE}/guides/tasks">Tasks</a></figcaption>`
-    );
-    expect(html).toContain('<td>Ada &lt;Admin&gt;</td>');
-    expect(html).toContain('<td>Bob</td>');
-    // Subpages section.
-    expect(html).toContain(
-      `<h2>Dans cette section</h2><ul class="children"><li><a href="${BASE}/guides/installation/details">Details</a></li></ul>`
-    );
-  });
 
-  it('renders a database with every field type', async () => {
-    const wiki = await load();
-    const content = await renderWikiNodeContent(wiki, 'db');
-    const html = content.html;
+    expect(content.blocks.map((item) => item.type)).toEqual([
+      'heading',
+      'paragraph',
+      'file',
+      'file',
+      'nodeLink',
+    ]);
 
-    expect(content.headings).toEqual([]);
-    expect(html).toContain(
-      '<thead><tr><th>Title</th><th>Done</th><th>Status</th><th>Tags</th><th>Owner</th><th>Due</th><th>Link</th><th>Files</th><th>Related</th><th>Notes</th><th>Points</th></tr></thead>'
+    // Mention resolved with the custom name, unknown ones are anonymous.
+    const mentions = content.blocks[1]!.content!.filter(
+      (leaf) => leaf.type === 'mention'
     );
+    expect(mentions).toEqual([
+      { type: 'mention', name: 'Ada <Admin>' },
+      { type: 'mention', name: 'utilisateur' },
+    ]);
 
-    const [first, second] = html
-      .split('<tr>')
-      .filter((row) => row.includes('task</a>'));
-
-    expect(first).toBe(
-      [
-        `<td><a href="${BASE}/guides/tasks/first-task">First task</a></td>`,
-        '<td>✓</td>',
-        '<td><span class="tag">Open</span></td>',
-        '<td><span class="tag">A</span> <span class="tag">B</span></td>',
-        '<td>Ada &lt;Admin&gt;</td>',
-        '<td>04/03/2026</td>',
-        '<td><a href="https://example.com/?a=1&amp;b=2" rel="noopener noreferrer nofollow">https://example.com/?a=1&amp;b=2</a></td>',
-        `<td><a href="${BASE}/_files/file-img/diagram.png" download>diagram.png</a></td>`,
-        `<td><a href="${BASE}/guides/installation">Installation</a></td>`,
-        '<td>Some &lt;notes&gt;</td>',
-        '<td>42</td></tr>',
-      ].join('')
-    );
-
-    expect(second).toBe(
-      [
-        `<td><a href="${BASE}/guides/tasks/second-task">Second task</a></td>`,
-        '<td></td>',
-        '<td></td>',
-        '<td></td>',
-        '<td>Bob</td>',
-        '<td></td>',
-        '<td>javascript:alert(1)</td>',
-        '<td></td>',
-        '<td></td>',
-        '<td>x, y</td>',
-        '<td></td></tr></tbody></table></div></figure>',
-      ].join('')
-    );
-  });
-
-  it('renders an empty database without fields', async () => {
-    resetDatabase({
-      nodes: [
-        node(WIKI_ID, 'wiki', null, { name: 'W' }),
-        node('db', 'database', WIKI_ID, { name: 'Empty <db>' }),
-      ],
+    // Pending files and unknown pages are dropped.
+    expect(content.blocks[2]!.file!.name).toBe('diagram.png');
+    expect(content.blocks[3]!.file!.name).toBe('guide é.pdf');
+    expect(JSON.stringify(content)).not.toContain('pending.png');
+    expect(content.blocks[4]!.link).toEqual({
+      path: 'guides/installation/details',
+      name: 'Details',
+      nodeType: 'page',
     });
-    const content = await renderWikiNodeContent(await load(), 'db');
 
-    expect(content.html).toBe(
-      `<figure class="database"><figcaption><a href="${BASE}/empty-db">Empty &lt;db&gt;</a></figcaption><div class="table"><table><thead><tr><th>Nom</th></tr></thead><tbody><tr><td colspan="1" class="muted">Aucun enregistrement</td></tr></tbody></table></div></figure>`
-    );
+    // Subpages are listed.
+    expect(content.children).toEqual([
+      { path: 'guides/installation/details', name: 'Details', type: 'page' },
+    ]);
   });
 
-  it('renders a record with its fields and document', async () => {
+  it('never publishes databases, their records or inline database blocks', async () => {
     const wiki = await load();
-    const content = await renderWikiNodeContent(wiki, 'rec-1');
+    for (const id of ['db', 'rec-1', 'rec-2']) {
+      expect(wiki.nodes.has(id)).toBe(false);
+      expect(wikiPath(wiki, id)).toBeNull();
+    }
 
-    expect(content.title).toBe('First task');
-    expect(content.html).toMatch(
-      /^<dl class="fields"><div><dt>Done<\/dt><dd>✓<\/dd><\/div>/
-    );
-    expect(content.html).toContain(
-      '<div><dt>Due</dt><dd>04/03/2026</dd></div>'
-    );
-    expect(content.html).toContain('<p>Record body</p>');
-    // Created date is used when the document was never updated.
-    expect(content.updatedAt).toEqual(new Date('2026-01-02T10:00:00Z'));
+    // The page of the fixtures has an inline database block: it is dropped.
+    const content = await buildWikiNodeContent(wiki, 'page-install');
+    expect(content.blocks.map((item) => item.type)).not.toContain('database');
+    expect(JSON.stringify(content)).not.toContain('First task');
   });
 
-  // Bug: the users of collaborator fields are only fetched for databases, so
-  // a record page never shows its collaborator values.
-  it('shows the collaborator fields of a record', async () => {
-    const content = await renderWikiNodeContent(await load(), 'rec-1');
-    expect(content.html).toContain(
-      '<div><dt>Owner</dt><dd>Ada &lt;Admin&gt;</dd></div>'
-    );
-  });
-
-  it('renders a record without values or database as empty', async () => {
-    resetDatabase({
-      nodes: [
-        node(WIKI_ID, 'wiki', null, { name: 'W' }),
-        node('db', 'database', WIKI_ID, {
-          name: 'D',
-          fields: {
-            f: { id: 'f', type: 'text', name: 'F', index: 'a0' },
-          },
-        }),
-        node('r1', 'record', 'db', { name: 'R1', databaseId: 'db' }),
-        node('r2', 'record', 'db', { name: 'R2', databaseId: 'missing' }),
-      ],
-    });
+  it('lists the children and files of categories and folders', async () => {
     const wiki = await load();
 
-    expect((await renderWikiNodeContent(wiki, 'r1')).html).toBe(
-      '<p class="muted">Cette page est vide.</p>'
-    );
-    expect((await renderWikiNodeContent(wiki, 'r2')).html).toBe(
-      '<p class="muted">Cette page est vide.</p>'
-    );
+    const category = await buildWikiNodeContent(wiki, 'cat');
+    expect(category.children).toEqual([
+      { path: 'guides/installation', name: 'Installation', type: 'page' },
+    ]);
+    // Pending files stay hidden.
+    expect(category.files.map((file) => file.name)).toEqual([
+      'diagram.png',
+      'guide é.pdf',
+    ]);
+
+    const folder = await buildWikiNodeContent(wiki, 'folder-empty');
+    expect(folder.children).toEqual([]);
+    expect(folder.files).toEqual([]);
   });
 
-  it('renders categories and folders as child lists', async () => {
-    const wiki = await load();
-
-    const category = await renderWikiNodeContent(wiki, 'cat');
-    expect(category.html).toContain(
-      `<ul class="children"><li><a href="${BASE}/guides/installation">Installation</a></li><li><a href="${BASE}/guides/tasks">Tasks</a></li></ul>`
-    );
-    expect(category.html).toContain('<h2>Fichiers</h2>');
-    expect(category.html).toContain('diagram.png');
-    expect(category.html).not.toContain('pending.png');
-
-    const folder = await renderWikiNodeContent(wiki, 'folder-empty');
-    expect(folder.html).toBe('<p class="muted">Cette section est vide.</p>');
-  });
-
-  it('renders a page without rich text document as empty', async () => {
-    const wiki = await load();
-    const content = await renderWikiNodeContent(wiki, 'page-blank');
+  it('builds a page without rich text document as empty', async () => {
+    const content = await build('page-blank');
 
     expect(content.title).toBe('Sans titre');
-    expect(content.html).toBe('<p class="muted">Cette page est vide.</p>');
+    expect(content.blocks).toEqual([]);
     expect(content.updatedAt).toEqual(new Date('2026-01-02T10:00:00Z'));
   });
 
   it('ignores database blocks that do not point to a database', async () => {
-    tables.documents!.push(
-      installDocument('folder-empty', {}),
-      installDocument('page-sub-doc', {})
-    );
     tables.documents = tables.documents!.filter((row) => row.id !== 'page-sub');
     tables.documents.push(
       installDocument('page-sub', {
@@ -512,8 +437,10 @@ describe('renderWikiNodeContent', () => {
         }),
       })
     );
-    const content = await renderWikiNodeContent(await load(), 'page-sub');
-    expect(content.html).toBe('<p>After</p>');
+    const content = await build('page-sub');
+    expect(content.blocks).toMatchObject([
+      { type: 'paragraph', content: [{ text: 'After' }] },
+    ]);
   });
 
   it('does not query users when nobody is mentioned', async () => {
@@ -528,69 +455,15 @@ describe('renderWikiNodeContent', () => {
         }),
       ],
     });
-    await renderWikiNodeContent(await load(), 'p');
+    await build('p');
     expect(queries.some((query) => query.table === 'users')).toBe(false);
   });
 });
 
-describe('searchWiki', () => {
-  it('returns nothing without usable terms', async () => {
-    const wiki = await load();
-    expect(await searchWiki(wiki, '')).toEqual([]);
-    expect(await searchWiki(wiki, ' a  b ')).toEqual([]);
-  });
-
-  it('scores titles above text and builds excerpts', async () => {
-    const wiki = await load();
-    const results = await searchWiki(wiki, 'Installation');
-
-    expect(results).toEqual([
-      {
-        href: `${BASE}/guides/installation`,
-        title: 'Installation',
-        // Title only match: the excerpt is the start of the text.
-        excerpt: 'Getting started Install the server with npm. Ask',
-      },
-      {
-        href: `${BASE}/guides/installation/details`,
-        title: 'Details',
-        excerpt: 'Nested details about installation steps',
-      },
-    ]);
-  });
-
-  it('matches body text and trims long excerpts', async () => {
-    const long = `${'lorem ipsum '.repeat(20)}needle${' dolor sit'.repeat(30)}`;
-    tables.documents!.push(
-      installDocument('cat', {
-        p: block('p', 'paragraph', 'cat', 'a0', { content: [text(long)] }),
-      })
-    );
-    const wiki = await load();
-    const [result] = await searchWiki(wiki, 'needle');
-
-    expect(result!.title).toBe('Guides');
-    expect(result!.excerpt.startsWith('…')).toBe(true);
-    expect(result!.excerpt.endsWith('…')).toBe(true);
-    expect(result!.excerpt).toContain('needle');
-    expect(result!.excerpt.length).toBeLessThanOrEqual(182);
-  });
-
-  it('skips nodes missing from the wiki and the wiki root itself', async () => {
-    const wiki = await load();
-    wiki.tree.paths.set('ghost', 'ghost');
-    expect(await searchWiki(wiki, 'docs ghost')).toEqual([]);
-  });
-
-  it('does not query documents for a wiki without pages', async () => {
-    resetDatabase({ nodes: [node(WIKI_ID, 'wiki', null, { name: 'W' })] });
-    expect(await searchWiki(await load(), 'anything')).toEqual([]);
-    expect(queries.some((query) => query.table === 'documents')).toBe(false);
-  });
-
+describe('wiki users', () => {
   it('keeps the workspace of the wiki for user lookups', async () => {
     const wiki = await load();
-    await renderWikiNodeContent(wiki, 'page-install');
+    await buildWikiNodeContent(wiki, 'page-install');
     const usersQuery = queries.find((query) => query.table === 'users')!;
     expect(usersQuery.wheres[0]).toEqual({
       column: 'workspace_id',

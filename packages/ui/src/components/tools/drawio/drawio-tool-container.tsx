@@ -9,7 +9,6 @@ import {
   DiagramSaveDialog,
   DiagramSaveTarget,
 } from '@colanode/ui/components/tools/diagrams/diagram-save-dialog';
-import { DiagramToolBreadcrumb } from '@colanode/ui/components/tools/diagrams/diagram-tool-breadcrumb';
 import { DrawioRibbon } from '@colanode/ui/components/tools/drawio/drawio-ribbon';
 import {
   AlertDialog,
@@ -436,11 +435,7 @@ export const DrawioToolContainer = () => {
   }, [pendingFileId, isLoadingFiles, status]);
 
   return (
-    <Container
-      type="full"
-      breadcrumb={<DiagramToolBreadcrumb language={drawioLanguage} />}
-      flush
-    >
+    <Container type="full" hideHeader fill>
       <div className="flex h-full flex-col">
         <DrawioRibbon
           fileName={fileName}
@@ -459,9 +454,7 @@ export const DrawioToolContainer = () => {
         />
         {status === 'error' ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
-            <p>
-              The draw.io editor could not be loaded. Your draft is kept.
-            </p>
+            <p>The draw.io editor could not be loaded. Your draft is kept.</p>
             <Button
               type="button"
               variant="outline"
