@@ -46,6 +46,7 @@
 
 | Date | Changement |
 | --- | --- |
+| 30/11/2026 | Wikis : le serveur ne sert plus que du JSON, l'affichage passe par le lecteur de l'application web (`/wiki/…`) ; couleurs (accent, fond, texte) réglables par publication |
 | 17/11/2026 | Wikis publiables (lien d'accès ou adresse publique), pseudo des comptes, volet d'informations des pages, wikis dans l'API et le serveur MCP 1.1.0 |
 | 19/10/2026 | Bloc `/plantuml` dans l'éditeur, outil PlantUML, rendu local ; export PDF incluant les diagrammes |
 | 19/10/2026 | Serveur MCP : écriture de documents en Markdown, impression/export PDF |
@@ -66,7 +67,7 @@
 | ✅ | Export PDF / impression | |
 | ✅ | API publique + clés API | |
 | ✅ | Serveur MCP | |
-| ✅ | Wikis publiables (lien d'accès, adresse publique) | Migrations serveur 00034 et 00035 |
+| ✅ | Wikis publiables (lien d'accès, adresse publique) | Migrations serveur 00034 à 00036 |
 | ✅ | Pseudo des comptes et volet d'informations des pages | |
 | ⏳ | Recherche globale dans le workspace (Ctrl/Cmd+K, index FTS5 local) | |
 | ⏳ | Centre de notifications (mentions) + notifications desktop | |

@@ -8,7 +8,7 @@ import {
   WikiHeadingRef,
   WikiInline,
 } from '@colanode/core';
-import { isSafeUrl } from '@colanode/server/lib/wikis/html';
+import { isSafeUrl } from '@colanode/server/lib/wikis/urls';
 
 export interface WikiLinkTarget {
   // Path of the page inside the wiki ('' for its home).
