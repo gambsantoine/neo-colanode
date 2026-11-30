@@ -274,6 +274,94 @@ describe('public api: spaces and nodes', () => {
     expect(updates).toHaveLength(3);
   });
 
+  it('creates and edits a presentation through its attributes', async () => {
+    const { workspace, spaceId, headers } = await setup(
+      'api-presentation@example.com'
+    );
+    const base = `/api/workspaces/${workspace.id}/spaces/${spaceId}/nodes`;
+
+    const created = await app.inject({
+      method: 'POST',
+      url: base,
+      headers,
+      payload: {
+        attributes: {
+          type: 'presentation',
+          name: 'Deck',
+          parentId: spaceId,
+          content: '# Hello',
+          format: 'reveal',
+        },
+      },
+    });
+
+    expect(created.statusCode).toBe(201);
+    const node = (created.json() as { data: { id: string } }).data;
+    expect(created.json()).toMatchObject({
+      data: {
+        type: 'presentation',
+        name: 'Deck',
+        attributes: { content: '# Hello', format: 'reveal' },
+      },
+    });
+
+    const edited = await app.inject({
+      method: 'PATCH',
+      url: `${base}/${node.id}`,
+      headers,
+      payload: { attributes: { content: '# Hello\n\n---\n\n# Bye' } },
+    });
+
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json()).toMatchObject({
+      data: {
+        attributes: { content: '# Hello\n\n---\n\n# Bye', format: 'reveal' },
+      },
+    });
+
+    const listed = await app.inject({
+      method: 'GET',
+      url: `${base}?type=presentation`,
+      headers,
+    });
+    expect(listed.json()).toMatchObject({ data: [{ id: node.id }] });
+
+    // Markdown, code blocks and Reveal.js HTML sections are stored verbatim.
+    const source = [
+      '---',
+      'theme: black',
+      '---',
+      '# Code',
+      '',
+      '```js',
+      "const x = `a ${1 + 1}`; console.log('é ✓');",
+      '```',
+      '',
+      '---',
+      '',
+      '<section data-background="#111"><h2>Html</h2><script>alert(1)</script></section>',
+    ].join('\n');
+
+    const verbatim = await app.inject({
+      method: 'PATCH',
+      url: `${base}/${node.id}`,
+      headers,
+      payload: { attributes: { content: source } },
+    });
+    expect(verbatim.statusCode).toBe(200);
+    expect(verbatim.json()).toMatchObject({
+      data: { attributes: { content: source } },
+    });
+
+    // The source lives in the attributes: a presentation has no document.
+    const document = await app.inject({
+      method: 'GET',
+      url: `${base}/${node.id}/document`,
+      headers,
+    });
+    expect(document.statusCode).toBe(400);
+  });
+
   it('rejects parents outside the space and type changes', async () => {
     const { workspace, user, spaceId, headers } = await setup(
       'api-invalid@example.com'

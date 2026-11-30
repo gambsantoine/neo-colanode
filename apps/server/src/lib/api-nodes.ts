@@ -68,7 +68,8 @@ export const fetchSpaceNode = async (
 };
 
 // Node types the API can create inside a space. Spaces and chats are roots
-// and files need an upload, so they are left out.
+// and files need an upload, so they are left out. A presentation keeps its
+// Markdown source in its `content` attribute, not in a document.
 const CREATABLE_NODE_ID_TYPES: Partial<Record<NodeType, IdType>> = {
   category: IdType.Category,
   channel: IdType.Channel,
@@ -77,6 +78,7 @@ const CREATABLE_NODE_ID_TYPES: Partial<Record<NodeType, IdType>> = {
   folder: IdType.Folder,
   message: IdType.Message,
   page: IdType.Page,
+  presentation: IdType.Presentation,
   record: IdType.Record,
 };
 

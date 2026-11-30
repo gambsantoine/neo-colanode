@@ -38,7 +38,7 @@
 - **Export PDF / impression** : export d'une page en PDF (A4) sur desktop, impression via une iframe isolée sur le web ; les diagrammes PlantUML sont inclus.
 - **API publique REST** (`/api`) : workspaces, espaces, nœuds et documents, avec pagination et versioning, authentifiée par **clé API** (`Authorization: Bearer …`).
 - **Clés API** : création, liste et révocation au niveau du compte ou du workspace, depuis l'interface.
-- **Serveur MCP** (`apps/mcp`) : permet à un assistant IA (Claude, etc.) de lister les workspaces/espaces/wikis/nœuds, lire un document, créer une page, écrire du Markdown dans un document, renommer un nœud et connaître l'adresse d'un wiki publié.
+- **Serveur MCP** (`apps/mcp`) : permet à un assistant IA (Claude, etc.) de lister les workspaces/espaces/wikis/nœuds, lire un document, créer une page, écrire du Markdown dans un document, lire/créer/écrire une présentation (source Markdown Slidev ou Reveal.js), renommer un nœud et connaître l'adresse d'un wiki publié.
 
 ![Aperçu de Colanode](assets/images/colanode-desktop-preview.gif)
 
@@ -46,6 +46,7 @@
 
 | Date | Changement |
 | --- | --- |
+| 30/11/2026 | API publique et serveur MCP 1.2.0 : création et édition des présentations (outils `read_presentation`, `create_presentation`, `write_presentation`) |
 | 17/11/2026 | Wikis publiables (lien d'accès ou adresse publique), pseudo des comptes, volet d'informations des pages, wikis dans l'API et le serveur MCP 1.1.0 |
 | 19/10/2026 | Bloc `/plantuml` dans l'éditeur, outil PlantUML, rendu local ; export PDF incluant les diagrammes |
 | 19/10/2026 | Serveur MCP : écriture de documents en Markdown, impression/export PDF |
