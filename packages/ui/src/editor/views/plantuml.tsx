@@ -1,6 +1,6 @@
 import { type NodeViewProps } from '@tiptap/core';
 import { NodeViewWrapper, useEditorState } from '@tiptap/react';
-import { Pencil, Workflow } from 'lucide-react';
+import { Maximize2, Pencil, Workflow } from 'lucide-react';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   useEffect,
@@ -8,6 +8,12 @@ import {
   useState,
 } from 'react';
 
+import {
+  getEditorLightboxItems,
+  getPlantUmlLightboxKey,
+  ImageLightbox,
+  LightboxItem,
+} from '@colanode/ui/components/files/image-lightbox';
 import { PlantUmlPreview } from '@colanode/ui/components/plantuml/plantuml-preview';
 import { Button } from '@colanode/ui/components/ui/button';
 import { DEFAULT_PLANTUML_CODE } from '@colanode/ui/lib/plantuml';
@@ -29,6 +35,7 @@ const INDENT = '  ';
 export const PlantUmlNodeView = ({
   node,
   editor,
+  getPos,
   updateAttributes,
 }: NodeViewProps) => {
   const id = (node.attrs.id as string | null) ?? null;
@@ -44,6 +51,11 @@ export const PlantUmlNodeView = ({
   );
   const [draft, setDraft] = useState(code || DEFAULT_PLANTUML_CODE);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Zoomable viewer, navigating between the images and diagrams of the page.
+  const [lightbox, setLightbox] = useState<{
+    items: LightboxItem[];
+    initialKey: string;
+  } | null>(null);
 
   // A read-only editor never shows the code editor.
   const showEditor = editing && isEditable;
@@ -67,6 +79,13 @@ export const PlantUmlNodeView = ({
 
     setDraft(code || DEFAULT_PLANTUML_CODE);
     setEditing(true);
+  };
+
+  const openLightbox = () => {
+    setLightbox({
+      items: getEditorLightboxItems(editor),
+      initialKey: getPlantUmlLightboxKey(id, getPos() ?? -1),
+    });
   };
 
   const save = () => {
@@ -188,24 +207,49 @@ export const PlantUmlNodeView = ({
   return (
     <NodeViewWrapper data-id={id} className="my-2" contentEditable={false}>
       <div
-        className="group relative flex justify-center rounded-md p-2 not-prose hover:bg-accent/40"
+        className={cn(
+          'group relative flex justify-center rounded-md p-2 not-prose hover:bg-accent/40',
+          !isEditable && 'cursor-zoom-in'
+        )}
+        onClick={isEditable ? undefined : openLightbox}
         onDoubleClick={isEditable ? openEditor : undefined}
       >
         <PlantUmlPreview code={code} />
-        {isEditable && (
+        <div className="absolute right-2 top-2 flex flex-row gap-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            title="Edit diagram"
-            onClick={openEditor}
-            className="absolute right-2 top-2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            title="Expand diagram"
+            onClick={(event) => {
+              event.stopPropagation();
+              openLightbox();
+            }}
           >
-            <Pencil />
-            Edit
+            <Maximize2 />
+            Expand
           </Button>
-        )}
+          {isEditable && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              title="Edit diagram"
+              onClick={openEditor}
+            >
+              <Pencil />
+              Edit
+            </Button>
+          )}
+        </div>
       </div>
+      {lightbox && (
+        <ImageLightbox
+          items={lightbox.items}
+          initialKey={lightbox.initialKey}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </NodeViewWrapper>
   );
 };
