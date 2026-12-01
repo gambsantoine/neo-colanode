@@ -1,11 +1,13 @@
 import { eq, inArray, useLiveQuery } from '@tanstack/react-db';
+import { useRouterState } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { LocalNode, LocalPageNode } from '@colanode/client/types';
 import { NodeRole } from '@colanode/core';
 import { Avatar } from '@colanode/ui/components/avatars/avatar';
 import { SidebarItem } from '@colanode/ui/components/layouts/sidebars/sidebar-item';
+import { PageOutlineSidebarItem } from '@colanode/ui/components/pages/page-outline-sidebar-item';
 import { PageSettings } from '@colanode/ui/components/pages/page-settings';
 import {
   Collapsible,
@@ -14,6 +16,8 @@ import {
 } from '@colanode/ui/components/ui/collapsible';
 import { Link } from '@colanode/ui/components/ui/link';
 import { useWorkspace } from '@colanode/ui/contexts/workspace';
+import { useMetadata } from '@colanode/ui/hooks/use-metadata';
+import { PAGE_OUTLINE_METADATA_KEY } from '@colanode/ui/hooks/use-page-outline';
 import { cn } from '@colanode/ui/lib/utils';
 
 interface PageSidebarItemProps {
@@ -24,6 +28,26 @@ interface PageSidebarItemProps {
 export const PageSidebarItem = ({ page, role }: PageSidebarItemProps) => {
   const workspace = useWorkspace();
   const [open, setOpen] = useState(false);
+  const [outlineVisible] = useMetadata<boolean>(
+    workspace.userId,
+    PAGE_OUTLINE_METADATA_KEY
+  );
+  const showOutline = outlineVisible === true;
+  // The sidebar is rendered outside the route tree: read the open node from
+  // the router state (useParams would throw here).
+  const isActivePage = useRouterState({
+    select: (state) =>
+      state.matches.some(
+        (match) => (match.params as { nodeId?: string }).nodeId === page.id
+      ),
+  });
+
+  // Reveal the table of contents of the open page when it is turned on.
+  useEffect(() => {
+    if (showOutline && isActivePage) {
+      setOpen(true);
+    }
+  }, [showOutline, isActivePage]);
 
   const childrenQuery = useLiveQuery(
     (q) =>
@@ -38,7 +62,7 @@ export const PageSidebarItem = ({ page, role }: PageSidebarItemProps) => {
   );
 
   const children = (childrenQuery.data ?? []) as LocalNode[];
-  const hasChildren = children.length > 0;
+  const hasChildren = children.length > 0 || showOutline;
 
   return (
     <Collapsible
@@ -102,6 +126,14 @@ export const PageSidebarItem = ({ page, role }: PageSidebarItemProps) => {
       {hasChildren && (
         <CollapsibleContent>
           <ul className="ml-3 flex min-w-0 flex-col gap-0.5 py-0.5">
+            {showOutline && (
+              <li>
+                <PageOutlineSidebarItem
+                  pageId={page.id}
+                  isActive={isActivePage}
+                />
+              </li>
+            )}
             {children.map((child) => (
               <li key={child.id}>
                 <SidebarItem node={child} role={role} />

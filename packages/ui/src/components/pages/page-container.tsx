@@ -1,4 +1,4 @@
-import { PanelRight } from 'lucide-react';
+import { PanelRight, TableOfContents } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 import { LocalPageNode } from '@colanode/client/types';
@@ -17,6 +17,7 @@ import { useNode } from '@colanode/ui/contexts/node';
 import { useWorkspace } from '@colanode/ui/contexts/workspace';
 import { useIsMobile } from '@colanode/ui/hooks/use-is-mobile';
 import { useMetadata } from '@colanode/ui/hooks/use-metadata';
+import { PAGE_OUTLINE_METADATA_KEY } from '@colanode/ui/hooks/use-page-outline';
 import { cn } from '@colanode/ui/lib/utils';
 
 interface PageContainerProps {
@@ -41,6 +42,36 @@ export const PageContainer = ({ page, role }: PageContainerProps) => {
     'page.infoPanel.open'
   );
   const open = storedOpen === true;
+
+  // Table of contents of the page, shown under the page in the sidebar tree.
+  const [storedOutline, setOutline] = useMetadata<boolean>(
+    workspace.userId,
+    PAGE_OUTLINE_METADATA_KEY
+  );
+  const outlineVisible = storedOutline === true;
+
+  const outlineToggle = actionsSlot
+    ? createPortal(
+        <button
+          type="button"
+          onClick={() => setOutline(!outlineVisible)}
+          aria-label={
+            outlineVisible
+              ? 'Hide table of contents in the sidebar'
+              : 'Show table of contents in the sidebar'
+          }
+          aria-pressed={outlineVisible}
+          title="Table of contents"
+          className={cn(
+            'flex items-center justify-center cursor-pointer hover:text-foreground',
+            outlineVisible ? 'text-foreground' : 'text-muted-foreground'
+          )}
+        >
+          <TableOfContents className="size-4" />
+        </button>,
+        actionsSlot
+      )
+    : null;
 
   const toggle =
     actionsSlot && panelAllowed
@@ -74,6 +105,7 @@ export const PageContainer = ({ page, role }: PageContainerProps) => {
 
   return (
     <>
+      {outlineToggle}
       {toggle}
       <div className="flex min-h-full gap-6">
         <div className="min-w-0 flex-1">
