@@ -33,7 +33,7 @@
 - **draw.io local** : éditeur draw.io embarqué dans l'application (menu *Outils*), sans `embed.diagrams.net` ni autre service externe. Il est téléchargé une seule fois au build avec `npm run fetch:drawio -w @colanode/scripts` (version et empreinte figées dans `scripts/src/drawio/index.ts`).
 - **Titre et catégories des pages** : titre modifiable en haut de la page et catégories (`#tag`) propres au workspace, utilisables dans la recherche (Ctrl/Cmd+K) : `#infra sauvegarde`.
 - **Volet d'informations des pages** : un bouton ouvre à droite les tags, l'emplacement, l'auteur, les dates, le nombre de mots, le temps de lecture et les sous-pages ; les dates de création et de modification s'affichent sous le titre.
-- **Wikis publiables** : type d'espace dédié à la documentation (pages, catégories, dossiers, bases, sans canaux), publiable par **lien d'accès secret** ou à une **adresse publique lisible** (`/wiki/doc-produit/guides/premiers-pas`). Le serveur rend les pages en HTML façon documentation technique : navigation, sommaire, recherche, images, bases en lecture seule, diagrammes PlantUML ; les anciennes adresses redirigent après un renommage.
+- **Wikis publiables (bêta, à ne pas utiliser)** : fonctionnalité incomplète, qui va changer ; ne publiez aucun wiki pour l'instant. Type d'espace dédié à la documentation (pages, catégories, dossiers, bases, sans canaux), publiable par **lien d'accès secret** ou à une **adresse publique lisible** (`/wiki/doc-produit/guides/premiers-pas`). Le serveur rend les pages en HTML façon documentation technique : navigation, sommaire, recherche, images, bases en lecture seule, diagrammes PlantUML ; les anciennes adresses redirigent après un renommage.
 - **Pseudo** : choisi à l'inscription (généré pour les comptes existants), il remplace le vrai nom sur les pages publiques.
 - **Export PDF / impression** : export d'une page en PDF (A4) sur desktop, impression via une iframe isolée sur le web ; les diagrammes PlantUML sont inclus.
 - **API publique REST** (`/api`) : workspaces, espaces, nœuds et documents, avec pagination et versioning, authentifiée par **clé API** (`Authorization: Bearer …`).
@@ -46,6 +46,7 @@
 
 | Date | Changement |
 | --- | --- |
+| 01/12/2026 | Version 2.5.0 (images Docker) et serveur MCP 1.2.0 : visionneuse d'images et de diagrammes (zoom, navigation), sommaire des pages dans la barre latérale, outils en pleine hauteur ; wikis publiables signalés en bêta |
 | 30/11/2026 | API publique et serveur MCP 1.2.0 : création et édition des présentations (outils `read_presentation`, `create_presentation`, `write_presentation`) |
 | 17/11/2026 | Wikis publiables (lien d'accès ou adresse publique), pseudo des comptes, volet d'informations des pages, wikis dans l'API et le serveur MCP 1.1.0 |
 | 19/10/2026 | Bloc `/plantuml` dans l'éditeur, outil PlantUML, rendu local ; export PDF incluant les diagrammes |
@@ -66,8 +67,9 @@
 | ✅ | Bloc et outil PlantUML (rendu local) | |
 | ✅ | Export PDF / impression | |
 | ✅ | API publique + clés API | |
-| ✅ | Serveur MCP | |
-| ✅ | Wikis publiables (lien d'accès, adresse publique) | Migrations serveur 00034 et 00035 |
+| ✅ | Serveur MCP (1.2.0 : présentations) | |
+| ✅ | Visionneuse d'images et de diagrammes | Zoom, navigation entre les éléments de la page |
+| 🚧 | Wikis publiables (lien d'accès, adresse publique) | Bêta, à ne pas utiliser ; migrations serveur 00034 et 00035 |
 | ✅ | Pseudo des comptes et volet d'informations des pages | |
 | ⏳ | Recherche globale dans le workspace (Ctrl/Cmd+K, index FTS5 local) | |
 | ⏳ | Centre de notifications (mentions) + notifications desktop | |
