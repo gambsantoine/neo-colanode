@@ -133,6 +133,14 @@ describe('lib/slides-render', () => {
     expect(html).toContain('<strong>one</strong>');
   });
 
+  it('keeps the styles of the deck', () => {
+    const html = renderSlideMarkdown(
+      '<style>h2 { color: red }</style>\n\n<h2 style="font-size: 14px">Small</h2>'
+    );
+    expect(html).toContain('<style>');
+    expect(html).toContain('font-size: 14px');
+  });
+
   it('removes scripts and event handlers', () => {
     const html = renderSlideMarkdown(
       '<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n<a href="javascript:alert(1)">x</a>'

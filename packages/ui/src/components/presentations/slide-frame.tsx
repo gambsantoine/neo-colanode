@@ -1,17 +1,19 @@
-import tailwindRuntimeUrl from '@tailwindcss/browser?url';
 import { CSSProperties, ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { cn } from '@colanode/ui/lib/utils';
 
 // Slides are rendered in an iframe, so none of the app styles apply to them:
-// a deck only gets the styles of its engine (Slidev or Reveal.js) and
-// Tailwind, whose browser runtime generates the classes used in the slides
-// (`class: grid grid-cols-2`, `<div class="text-red-500">`...).
+// a deck only gets the styles of its engine (Slidev or Reveal.js) and its own
+// `<style>` tags. No utility framework is loaded: the deck brings its CSS.
 // The content is still rendered by React, through a portal.
 
-const FRAME_DOCUMENT =
-  '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>';
+// Defense in depth: slides are sanitized, and the frame also refuses scripts,
+// plugins, forms and a new base URL, whatever gets through.
+const FRAME_CSP =
+  "script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+
+const FRAME_DOCUMENT = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}"></head><body></body></html>`;
 
 const BASE_CSS = `
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
@@ -55,11 +57,7 @@ export const SlideFrame = ({
     base.textContent = BASE_CSS;
     doc.head.appendChild(base);
 
-    const tailwind = doc.createElement('script');
-    tailwind.src = new URL(tailwindRuntimeUrl, window.location.href).href;
-    doc.head.appendChild(tailwind);
-
-    // Engine styles come last: unlayered, they win over Tailwind's layers.
+    // Engine styles: the defaults are in a low layer, the deck's win.
     const engine = doc.createElement('style');
     doc.head.appendChild(engine);
     setStyleElement(engine);
@@ -111,6 +109,9 @@ export const SlideFrame = ({
         ref={setFrame}
         title={title}
         srcDoc={FRAME_DOCUMENT}
+        // No scripts in the frame (the app drives it from outside); links
+        // still open in a new tab.
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         onLoad={(event) => setup(event.currentTarget)}
         className={cn('block border-0 bg-transparent', className)}
         style={style}
