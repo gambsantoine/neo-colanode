@@ -159,6 +159,30 @@ export const workspaceToolsPasswordRouteMask = createRouteMask({
   },
 });
 
+export const workspaceToolsEncoderRouteMask = createRouteMask({
+  routeTree: routeTree,
+  from: '/workspace/$userId/tools/encoder',
+  to: '/$workspaceId/tools/encoder',
+  params: (ctx) => {
+    const workspace = collections.workspaces.get(ctx.userId);
+    return {
+      workspaceId: workspace?.workspaceId ?? 'unknown',
+    };
+  },
+});
+
+export const workspaceToolsImageRouteMask = createRouteMask({
+  routeTree: routeTree,
+  from: '/workspace/$userId/tools/image',
+  to: '/$workspaceId/tools/image',
+  params: (ctx) => {
+    const workspace = collections.workspaces.get(ctx.userId);
+    return {
+      workspaceId: workspace?.workspaceId ?? 'unknown',
+    };
+  },
+});
+
 export const accountSettingsRouteMask = createRouteMask({
   routeTree: routeTree,
   from: '/workspace/$userId/account',
@@ -235,6 +259,8 @@ export const routeMasks = [
   workspaceToolsJsonRouteMask,
   workspaceToolsQrCodeRouteMask,
   workspaceToolsPasswordRouteMask,
+  workspaceToolsEncoderRouteMask,
+  workspaceToolsImageRouteMask,
   accountSettingsRouteMask,
   accountLogoutRouteMask,
   appAppearanceRouteMask,

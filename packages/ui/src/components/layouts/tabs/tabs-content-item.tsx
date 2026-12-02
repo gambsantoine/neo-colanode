@@ -1,6 +1,7 @@
 import { RouterProvider } from '@tanstack/react-router';
 import { useRef } from 'react';
 
+import { AppErrorBoundary } from '@colanode/ui/components/app/app-error';
 import { useTabManager } from '@colanode/ui/contexts/tab-manager';
 import { cn } from '@colanode/ui/lib/utils';
 
@@ -24,7 +25,9 @@ export const TabsContentItem = ({ id, isActive }: TabsContentItemProps) => {
         pointerEvents: isActive ? 'auto' : 'none',
       }}
     >
-      <RouterProvider router={routerRef.current} />
+      <AppErrorBoundary>
+        <RouterProvider router={routerRef.current} />
+      </AppErrorBoundary>
     </div>
   );
 };

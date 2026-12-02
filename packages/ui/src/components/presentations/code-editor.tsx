@@ -11,6 +11,8 @@ export interface CodeEditorHandle {
   setCursorLine: (line: number) => void;
   // Replaces the whole text as one edit: Ctrl+Z restores the previous one.
   replaceAll: (text: string) => void;
+  // Inserts at the cursor (replacing the selection), as one edit.
+  insertAtCursor: (text: string) => void;
 }
 
 interface CodeEditorProps {
@@ -157,6 +159,19 @@ export const CodeEditor = ({
               editor.pushUndoStop();
               editor.setPosition({ lineNumber: 1, column: 1 });
               editor.revealLine(1);
+            },
+            insertAtCursor: (text) => {
+              const selection = editor.getSelection();
+              if (!selection) {
+                return;
+              }
+
+              editor.pushUndoStop();
+              editor.executeEdits('insert', [
+                { range: selection, text, forceMoveMarkers: true },
+              ]);
+              editor.pushUndoStop();
+              editor.focus();
             },
           };
         }

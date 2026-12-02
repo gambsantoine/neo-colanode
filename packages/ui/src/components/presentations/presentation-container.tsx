@@ -2,6 +2,7 @@ import {
   Columns2,
   Download,
   Eye,
+  ImagePlus,
   MonitorPlay,
   PenLine,
   Play,
@@ -59,6 +60,23 @@ const MAX_IMPORT_SIZE = 2 * 1024 * 1024;
 const IMPORT_ACCEPT =
   '.md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html';
 
+// Images are stored in the deck itself, as data URIs: they follow it
+// (sync, export, API) with no file to host.
+const MAX_IMAGE_SIZE = 1024 * 1024;
+const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
+
+const isImageFile = (file: File) =>
+  file.type.startsWith('image/') ||
+  /\.(png|jpe?g|gif|webp|svg)$/i.test(file.name);
+
+const readAsDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
 const isTextFile = (file: File) =>
   /\.(md|markdown|txt|html?)$/i.test(file.name) ||
   ['text/markdown', 'text/plain', 'text/html'].includes(file.type);
@@ -93,6 +111,7 @@ export const PresentationContainer = ({
   const editorRef = useRef<CodeEditorHandle | null>(null);
   const cursorLineRef = useRef(0);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const thumbnailsRef = useRef<HTMLDivElement>(null);
 
   // Local edits are saved after a short pause. Until then, changes coming
@@ -283,8 +302,35 @@ export const PresentationContainer = ({
     });
   };
 
+  const insertImage = async (file: File) => {
+    if (file.size > MAX_IMAGE_SIZE) {
+      toast.error('The image is too large (1 MB max).');
+      return;
+    }
+
+    try {
+      const url = await readAsDataUrl(file);
+      const alt = file.name.replace(/\.[^.]+$/, '').replace(/[[\]()]/g, '');
+      const text = isHtml
+        ? `<img src="${url}" alt="${alt}">`
+        : `![${alt}](${url})`;
+      if (editorRef.current) {
+        editorRef.current.insertAtCursor(text);
+      } else {
+        updateDraft(`${draft}\n${text}\n`);
+      }
+    } catch {
+      toast.error(`Could not read ${file.name}.`);
+    }
+  };
+
   const importFile = async (file: File) => {
     if (!canEdit) {
+      return;
+    }
+
+    if (isImageFile(file)) {
+      await insertImage(file);
       return;
     }
 
@@ -302,6 +348,14 @@ export const PresentationContainer = ({
       replaceContent(await file.text(), file.name);
     } catch {
       toast.error(`Could not read ${file.name}.`);
+    }
+  };
+
+  const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) {
+      void insertImage(file);
     }
   };
 
@@ -390,6 +444,17 @@ export const PresentationContainer = ({
             Import
           </Button>
         )}
+        {canEdit && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => imageInputRef.current?.click()}
+            title="Insert an image at the cursor (or drop one on the editor)"
+          >
+            <ImagePlus className="size-4" />
+            Image
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={exportFile}>
           <Download className="size-4" />
           Export {isHtml ? '.html' : '.md'}
@@ -444,6 +509,13 @@ export const PresentationContainer = ({
           </LayoutButton>
         </div>
         <input
+          ref={imageInputRef}
+          type="file"
+          accept={IMAGE_ACCEPT}
+          className="hidden"
+          onChange={handleImageChange}
+        />
+        <input
           ref={importInputRef}
           type="file"
           accept={IMPORT_ACCEPT}
@@ -484,7 +556,8 @@ export const PresentationContainer = ({
             />
             {isDragging && (
               <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/80 text-sm font-medium">
-                Drop a Markdown file to replace the deck
+                Drop an image to insert it, or a Markdown file to replace the
+                deck
               </div>
             )}
           </div>

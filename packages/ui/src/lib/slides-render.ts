@@ -185,7 +185,11 @@ export const renderSlideMarkdown = (markdown: string): string => {
     return cached;
   }
 
-  const safe = sanitizeSlideHtml(markdownToHtml(markdown));
+  // Slides are rendered in their own frame: like in Slidev, a deck may carry
+  // its own `<style>` and `style=` attributes. Scripts never are.
+  const safe = sanitizeSlideHtml(markdownToHtml(markdown), {
+    allowStyles: true,
+  });
 
   cache.set(markdown, safe);
   if (cache.size > CACHE_LIMIT) {

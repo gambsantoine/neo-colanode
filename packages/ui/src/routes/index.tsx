@@ -1,5 +1,6 @@
 import { createRouter } from '@tanstack/react-router';
 
+import { AppError } from '@colanode/ui/components/app/app-error';
 import { authRoute } from '@colanode/ui/routes/auth';
 import { loginRoute } from '@colanode/ui/routes/auth/login';
 import { registerRoute } from '@colanode/ui/routes/auth/register';
@@ -49,6 +50,10 @@ import {
 import {
   workspaceToolsDrawioMaskRoute,
   workspaceToolsDrawioRoute,
+  workspaceToolsEncoderMaskRoute,
+  workspaceToolsEncoderRoute,
+  workspaceToolsImageMaskRoute,
+  workspaceToolsImageRoute,
   workspaceToolsJsonMaskRoute,
   workspaceToolsJsonRoute,
   workspaceToolsMermaidMaskRoute,
@@ -97,6 +102,8 @@ export const routeTree = rootRoute.addChildren([
     workspaceToolsJsonRoute,
     workspaceToolsQrCodeRoute,
     workspaceToolsPasswordRoute,
+    workspaceToolsEncoderRoute,
+    workspaceToolsImageRoute,
   ]),
   workspaceMaskRoute.addChildren([
     workspaceRedirectMaskRoute,
@@ -118,10 +125,17 @@ export const routeTree = rootRoute.addChildren([
     workspaceToolsJsonMaskRoute,
     workspaceToolsQrCodeMaskRoute,
     workspaceToolsPasswordMaskRoute,
+    workspaceToolsEncoderMaskRoute,
+    workspaceToolsImageMaskRoute,
   ]),
 ]);
 
-export const router = createRouter({ routeTree });
+export const router = createRouter({
+  routeTree,
+  defaultErrorComponent: ({ error, reset }) => (
+    <AppError error={error} onRetry={reset} />
+  ),
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

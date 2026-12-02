@@ -17,7 +17,17 @@ interface NodeTabProps {
   nodeId: string;
 }
 
+// A tab can outlive its workspace (account removed, other server or database):
+// it then renders nothing instead of throwing.
 export const NodeTab = ({ userId, nodeId }: NodeTabProps) => {
+  if (!collections.workspaces.has(userId)) {
+    return null;
+  }
+
+  return <WorkspaceNodeTab userId={userId} nodeId={nodeId} />;
+};
+
+const WorkspaceNodeTab = ({ userId, nodeId }: NodeTabProps) => {
   const query = useLiveQuery(
     (q) =>
       q

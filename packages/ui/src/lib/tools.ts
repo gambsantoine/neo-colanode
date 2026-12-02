@@ -1,6 +1,8 @@
 import {
+  Binary,
   Braces,
   GitFork,
+  ImageDown,
   KeyRound,
   LucideIcon,
   QrCode,
@@ -17,7 +19,9 @@ export type ToolPath =
   | 'tools/drawio'
   | 'tools/json'
   | 'tools/qrcode'
-  | 'tools/password';
+  | 'tools/password'
+  | 'tools/encoder'
+  | 'tools/image';
 
 export type ToolCategory = 'diagrams' | 'developer' | 'utilities' | 'security';
 
@@ -104,6 +108,26 @@ export const tools: ToolDefinition[] = [
     path: 'tools/password',
     category: 'security',
     keywords: ['password', 'mot de passe', 'secret', 'random', 'generator'],
+  },
+  {
+    id: 'encoder',
+    name: 'Encoder / decoder',
+    description:
+      'Encode and decode Base64, URL and hex, compute SHA hashes and read JWTs',
+    icon: Binary,
+    path: 'tools/encoder',
+    category: 'developer',
+    keywords: ['base64', 'url', 'hex', 'hash', 'sha', 'jwt', 'token', 'decode'],
+  },
+  {
+    id: 'image',
+    name: 'Image converter',
+    description:
+      'Resize, compress and convert images to WebP, JPEG or PNG in your browser',
+    icon: ImageDown,
+    path: 'tools/image',
+    category: 'utilities',
+    keywords: ['image', 'photo', 'resize', 'compress', 'webp', 'jpeg', 'png'],
   },
 ];
 

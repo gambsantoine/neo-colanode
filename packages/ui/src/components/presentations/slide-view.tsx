@@ -13,7 +13,8 @@ import { cn } from '@colanode/ui/lib/utils';
 import slideCodeCss from '@colanode/ui/styles/slide-code.css?inline';
 import slidesCss from '@colanode/ui/styles/slides.css?inline';
 
-// Only the styles of the Slidev engine (and Tailwind) apply to the slides.
+// Only the styles of the Slidev engine and the `<style>` tags of the deck
+// apply to the slides.
 const SLIDEV_STYLES = [slidesCss, slideCodeCss];
 
 // Slides are drawn on a fixed canvas (Slidev's default size) and scaled to
@@ -32,7 +33,7 @@ const CENTERED_LAYOUTS = new Set([
   'end',
 ]);
 
-// Tailwind classes from the `class` frontmatter option, as in Slidev.
+// Classes from the `class` frontmatter option, as in Slidev (styled by the deck).
 const toClassName = (value: unknown): string | undefined => {
   if (typeof value !== 'string') {
     return undefined;
@@ -159,8 +160,7 @@ const SlideCanvas = ({ slide, dark }: SlideCanvasProps) => {
       className={cn(
         'slide overflow-hidden',
         `slide-layout-${layout}`,
-        dark && 'slide-dark',
-        (background || layout === 'image') && 'slide-has-background'
+        dark && 'slide-dark'
       )}
       style={{
         width: SLIDE_WIDTH,

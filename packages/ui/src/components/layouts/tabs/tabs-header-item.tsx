@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useMemo } from 'react';
 
 import { collections } from '@colanode/ui/collections';
+import { AppErrorBoundary } from '@colanode/ui/components/app/app-error';
 import { useTabManager } from '@colanode/ui/contexts/tab-manager';
 import { getRouteTab } from '@colanode/ui/lib/route-tab';
 import { cn } from '@colanode/ui/lib/utils';
@@ -66,7 +67,9 @@ export const TabsHeaderItem = ({
         <div
           className={cn('truncate text-sm font-medium', isPreview && 'italic')}
         >
-          {tabComponent || 'New tab'}
+          <AppErrorBoundary fallback={'Unavailable'}>
+            {tabComponent || 'New tab'}
+          </AppErrorBoundary>
         </div>
         {canDelete && (
           <button

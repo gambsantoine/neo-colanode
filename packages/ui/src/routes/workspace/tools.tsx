@@ -3,6 +3,10 @@ import { createRoute, redirect } from '@tanstack/react-router';
 import { DiagramToolContainer } from '@colanode/ui/components/tools/diagrams/diagram-tool-container';
 import { DiagramToolTab } from '@colanode/ui/components/tools/diagrams/diagram-tool-tab';
 import { DrawioToolContainer } from '@colanode/ui/components/tools/drawio/drawio-tool-container';
+import { EncoderToolContainer } from '@colanode/ui/components/tools/encoder/encoder-tool-container';
+import { EncoderToolTab } from '@colanode/ui/components/tools/encoder/encoder-tool-tab';
+import { ImageToolContainer } from '@colanode/ui/components/tools/image/image-tool-container';
+import { ImageToolTab } from '@colanode/ui/components/tools/image/image-tool-tab';
 import { JsonToolContainer } from '@colanode/ui/components/tools/json/json-tool-container';
 import { PasswordToolContainer } from '@colanode/ui/components/tools/password/password-tool-container';
 import { PasswordToolTab } from '@colanode/ui/components/tools/password/password-tool-tab';
@@ -178,6 +182,60 @@ export const workspaceToolsQrCodeMaskRoute = createRoute({
     if (userId) {
       throw redirect({
         to: '/workspace/$userId/tools/qrcode',
+        params: { userId },
+        replace: true,
+      });
+    }
+  },
+});
+
+export const workspaceToolsEncoderRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: '/tools/encoder',
+  component: EncoderToolContainer,
+  context: () => {
+    return {
+      tab: <EncoderToolTab />,
+    };
+  },
+});
+
+export const workspaceToolsEncoderMaskRoute = createRoute({
+  getParentRoute: () => workspaceMaskRoute,
+  path: '/tools/encoder',
+  component: () => null,
+  beforeLoad: (ctx) => {
+    const userId = getWorkspaceUserId(ctx.params.workspaceId);
+    if (userId) {
+      throw redirect({
+        to: '/workspace/$userId/tools/encoder',
+        params: { userId },
+        replace: true,
+      });
+    }
+  },
+});
+
+export const workspaceToolsImageRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: '/tools/image',
+  component: ImageToolContainer,
+  context: () => {
+    return {
+      tab: <ImageToolTab />,
+    };
+  },
+});
+
+export const workspaceToolsImageMaskRoute = createRoute({
+  getParentRoute: () => workspaceMaskRoute,
+  path: '/tools/image',
+  component: () => null,
+  beforeLoad: (ctx) => {
+    const userId = getWorkspaceUserId(ctx.params.workspaceId);
+    if (userId) {
+      throw redirect({
+        to: '/workspace/$userId/tools/image',
         params: { userId },
         replace: true,
       });

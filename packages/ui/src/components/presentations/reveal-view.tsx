@@ -45,7 +45,7 @@ export const RevealView = ({
   const slidesRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<RevealApi | null>(null);
   const [ready, setReady] = useState(false);
-  // The deck lives in an iframe: only Reveal.js, its theme and Tailwind
+  // The deck lives in an iframe: only Reveal.js, its theme and the deck `<style>` tags
   // style it. The engine starts once the frame is ready.
   const [frameDocument, setFrameDocument] = useState<Document | null>(null);
   const [themeCss, setThemeCss] = useState<{
