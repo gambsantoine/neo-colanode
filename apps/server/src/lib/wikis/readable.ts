@@ -4,9 +4,8 @@ import { LruCache } from '@colanode/server/lib/wikis/cache';
 import {
   fetchWikiPublicationBySlug,
   loadPublishedWiki,
-  loadWikiTexts,
   PublishedWiki,
-  renderWikiNodeContent,
+  buildWikiNodeContent,
   syncWikiRoutes,
   WikiNodeContent,
 } from '@colanode/server/lib/wikis/service';
@@ -14,7 +13,7 @@ import { fetchWikiVersion } from '@colanode/server/lib/wikis/version';
 
 const logger = createLogger('server:wiki:cache');
 
-// Rendered pages also show user names (mentions, collaborator fields), which
+// Pages also carry user names (mentions, collaborator fields), which
 // are not part of the wiki version: they are refreshed after this delay.
 const CONTENT_TTL_MS = 5 * 60 * 1000;
 const MAX_CACHED_WIKIS = 50;
@@ -24,7 +23,6 @@ export interface ReadableWiki {
   version: string;
   wiki: PublishedWiki;
   contents: LruCache<string, { content: WikiNodeContent; at: number }>;
-  texts: Promise<Map<string, string>> | null;
 }
 
 const wikis = new LruCache<string, ReadableWiki>(MAX_CACHED_WIKIS);
@@ -88,7 +86,6 @@ const fetchVersion = async (
 // request only costs one aggregate query while nothing changed.
 export const getReadableWiki = async (
   publication: SelectWikiPublication,
-  basePath: string,
   // True for the files of a page (images): see VERSION_REUSE_MS.
   reuse = false
 ): Promise<ReadableWiki | null> => {
@@ -103,7 +100,7 @@ export const getReadableWiki = async (
     return cached;
   }
 
-  const wiki = await loadPublishedWiki(publication, basePath);
+  const wiki = await loadPublishedWiki(publication);
   if (!wiki) {
     wikis.delete(publication.wiki_id);
     return null;
@@ -119,13 +116,12 @@ export const getReadableWiki = async (
     version,
     wiki,
     contents: new LruCache(MAX_CACHED_PAGES_PER_WIKI),
-    texts: null,
   };
   wikis.set(publication.wiki_id, entry);
   return entry;
 };
 
-// The rendered page and when it was rendered: `at` changes when names are
+// The page content and when it was built: `at` changes when names are
 // refreshed, so it is part of the ETag of the page.
 export const getWikiNodeRender = async (
   entry: ReadableWiki,
@@ -136,7 +132,7 @@ export const getWikiNodeRender = async (
     return cached;
   }
 
-  const content = await renderWikiNodeContent(entry.wiki, nodeId);
+  const content = await buildWikiNodeContent(entry.wiki, nodeId);
   const render = { content, at: Date.now() };
   entry.contents.set(nodeId, render);
   return render;
@@ -147,19 +143,6 @@ export const getWikiNodeContent = async (
   nodeId: string
 ): Promise<WikiNodeContent> => {
   return (await getWikiNodeRender(entry, nodeId)).content;
-};
-
-export const getWikiTexts = (
-  entry: ReadableWiki
-): Promise<Map<string, string>> => {
-  if (!entry.texts) {
-    entry.texts = loadWikiTexts(entry.wiki).catch((error) => {
-      entry.texts = null;
-      throw error;
-    });
-  }
-
-  return entry.texts;
 };
 
 // Empties every cache of this module (tests, or a full reset).

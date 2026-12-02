@@ -210,6 +210,7 @@ describe('GET /wikis/:wikiId/publication', () => {
         slug: 'docs',
         access: 'public',
         homeNodeId: null,
+        colors: { accent: null, background: null, text: null },
         url: 'http://colanode.test/wiki/docs',
         hasLink: true,
         createdAt: '2026-01-02T10:00:00.000Z',
@@ -226,7 +227,7 @@ describe('PUT /wikis/:wikiId/publication', () => {
     ];
     const response = await putPublication({
       slug: ' My-Docs ',
-      access: 'link',
+      access: 'public',
       homeNodeId: 'page-1',
     });
 
@@ -234,7 +235,7 @@ describe('PUT /wikis/:wikiId/publication', () => {
     expect(response.json()).toMatchObject({
       wikiId: WIKI_ID,
       slug: 'my-docs',
-      access: 'link',
+      access: 'public',
       homeNodeId: 'page-1',
       url: 'http://localhost/wiki/my-docs',
     });
@@ -245,14 +246,33 @@ describe('PUT /wikis/:wikiId/publication', () => {
     });
   });
 
+  it('gives a wiki shared by link an internal address, whatever was sent', async () => {
+    const first = await putPublication({ slug: 'chosen', access: 'link' });
+
+    expect(first.statusCode).toBe(200);
+    expect(first.json().slug).toMatch(/^lien-[0-9a-f]{20}$/);
+
+    // The internal address stays the same while the wiki stays shared by link.
+    const second = await putPublication({ access: 'link' });
+    expect(second.json().slug).toBe(first.json().slug);
+  });
+
+  it('refuses a public wiki without an address', async () => {
+    const response = await putPublication({ access: 'public' });
+    expect(response.statusCode).toBe(400);
+  });
+
   it('updates the publication and keeps routes of the same slug', async () => {
     tables.wiki_publications = [buildPublication()];
     tables.wiki_routes = [{ wiki_id: WIKI_ID, path: 'a', node_id: 'n' }];
 
-    const response = await putPublication({ slug: 'docs', access: 'link' });
+    const response = await putPublication({ slug: 'docs', access: 'public' });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ access: 'link', homeNodeId: null });
+    expect(response.json()).toMatchObject({
+      access: 'public',
+      homeNodeId: null,
+    });
     expect(response.json().updatedAt).not.toBeNull();
     expect(tables.wiki_publications![0]).toMatchObject({
       updated_by: ADMIN_ID,
@@ -428,8 +448,8 @@ describe('POST /wikis/:wikiId/publication/link', () => {
     });
     expect(first.statusCode).toBe(200);
     const firstUrl: string = first.json().linkUrl;
-    expect(firstUrl).toMatch(/^http:\/\/colanode\.test\/s\/cwl_/);
-    const firstToken = firstUrl.split('/s/')[1]!;
+    expect(firstUrl).toMatch(/^http:\/\/colanode\.test\/wiki\/_\/s\/cwl_/);
+    const firstToken = firstUrl.split('/wiki/_/s/')[1]!;
 
     const publication = tables.wiki_publications![0] as never;
     expect(verifyWikiLinkToken(publication, firstToken)).toBe(true);
@@ -441,9 +461,90 @@ describe('POST /wikis/:wikiId/publication/link', () => {
       method: 'POST',
       url: `/wikis/${WIKI_ID}/publication/link`,
     });
-    const secondToken = (second.json().linkUrl as string).split('/s/')[1]!;
+    const secondToken = (second.json().linkUrl as string).split(
+      '/wiki/_/s/'
+    )[1]!;
     const updated = tables.wiki_publications![0] as never;
     expect(verifyWikiLinkToken(updated, secondToken)).toBe(true);
     expect(verifyWikiLinkToken(updated, firstToken)).toBe(false);
+  });
+});
+
+describe('PUT /wikis/:wikiId/publication colors', () => {
+  it('saves the chosen colors, lower-cased', async () => {
+    const response = await putPublication({
+      slug: 'docs',
+      access: 'public',
+      colors: { accent: '#FF5500', background: '#101820', text: '#F2F2F2' },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().colors).toEqual({
+      accent: '#ff5500',
+      background: '#101820',
+      text: '#f2f2f2',
+    });
+    expect(tables.wiki_publications![0]).toMatchObject({
+      accent_color: '#ff5500',
+      background_color: '#101820',
+      text_color: '#f2f2f2',
+    });
+  });
+
+  it('keeps the colors that the request does not mention', async () => {
+    await putPublication({
+      slug: 'docs',
+      access: 'public',
+      colors: { accent: '#ff5500', background: '#101820' },
+    });
+
+    const kept = await putPublication({ slug: 'docs', access: 'link' });
+    expect(kept.json().colors).toEqual({
+      accent: '#ff5500',
+      background: '#101820',
+      text: null,
+    });
+
+    const partial = await putPublication({
+      slug: 'docs',
+      access: 'link',
+      colors: { text: '#ffffff' },
+    });
+    expect(partial.json().colors).toEqual({
+      accent: '#ff5500',
+      background: '#101820',
+      text: '#ffffff',
+    });
+  });
+
+  it('brings a color back to the default theme with null', async () => {
+    await putPublication({
+      slug: 'docs',
+      access: 'public',
+      colors: { accent: '#ff5500', text: '#ffffff' },
+    });
+
+    const reset = await putPublication({
+      slug: 'docs',
+      access: 'public',
+      colors: { accent: null },
+    });
+    expect(reset.json().colors).toEqual({
+      accent: null,
+      background: null,
+      text: '#ffffff',
+    });
+  });
+
+  it('refuses anything that is not a #rrggbb color', async () => {
+    for (const accent of ['red', '#fff', '#gggggg', 'url(x)', '#ff5500;}']) {
+      const response = await putPublication({
+        slug: 'docs',
+        access: 'public',
+        colors: { accent },
+      });
+      expect(response.statusCode).toBe(400);
+    }
+    expect(tables.wiki_publications).toHaveLength(0);
   });
 });

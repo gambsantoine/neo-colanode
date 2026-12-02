@@ -39,6 +39,11 @@ export const databaseModel: NodeModel = {
       return false;
     }
 
+    // Wikis are documentation: no databases inside (they are not published).
+    if (context.tree.some((node) => node.type === 'wiki')) {
+      return false;
+    }
+
     if (getNestedContentDepth(context.tree) >= MAX_NESTED_CONTENT_DEPTH) {
       return false;
     }

@@ -22,9 +22,10 @@ export class WikiPublicationUpdateMutationHandler
           `v1/workspaces/${workspace.workspaceId}/wikis/${input.wikiId}/publication`,
           {
             json: {
-              slug: input.slug,
+              ...(input.slug !== undefined ? { slug: input.slug } : {}),
               access: input.access,
               // Left out when unknown: the server keeps the chosen home.
+              ...(input.colors !== undefined ? { colors: input.colors } : {}),
               ...(input.homeNodeId !== undefined
                 ? { homeNodeId: input.homeNodeId }
                 : {}),

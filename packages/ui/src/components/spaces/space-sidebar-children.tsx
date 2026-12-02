@@ -45,6 +45,7 @@ export const SpaceSidebarChildren = ({
               spaceId={space.id}
               previousId={previousId}
               allowChannels={space.type === 'space'}
+              allowDatabases={space.type === 'space'}
             />
           );
         }

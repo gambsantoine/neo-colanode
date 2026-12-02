@@ -20,7 +20,7 @@ import {
 } from '../../helpers/seed';
 
 // End to end on a real Postgres: migration, publication API, readable
-// addresses, redirects after a rename, access links and search.
+// addresses, redirects after a rename, access links.
 const app = buildTestApp();
 
 beforeAll(async () => {
@@ -115,15 +115,30 @@ const setup = async (slugSuffix: string) => {
   };
 };
 
+const site = (slug: string, headers: Record<string, string> = {}) => ({
+  method: 'GET' as const,
+  url: `/public/wikis/${slug}`,
+  headers,
+});
+
+const page = (
+  slug: string,
+  path: string,
+  headers: Record<string, string> = {}
+) => ({
+  method: 'GET' as const,
+  url: `/public/wikis/${slug}/page?path=${encodeURIComponent(path)}`,
+  headers,
+});
+
+// The secret of an access link, as the web app keeps it for the reader.
+const tokenOf = (linkUrl: string) => linkUrl.split('/wiki/_/s/')[1]!;
+
 describe('wiki publication (real database)', () => {
-  it('publishes a wiki at readable addresses', async () => {
+  it('publishes a wiki as content for the reader', async () => {
     const ctx = await setup(uniqueSuffix());
 
-    const unpublished = await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}`,
-    });
-    expect(unpublished.statusCode).toBe(404);
+    expect((await app.inject(site(ctx.slug))).statusCode).toBe(404);
 
     const publish = await app.inject({
       method: 'PUT',
@@ -133,38 +148,35 @@ describe('wiki publication (real database)', () => {
     });
     expect(publish.statusCode).toBe(200);
     expect(publish.json()).toMatchObject({ slug: ctx.slug, access: 'public' });
+    expect(publish.json().url).toMatch(new RegExp(`/wiki/${ctx.slug}$`));
 
-    const home = await app.inject({ method: 'GET', url: `/wiki/${ctx.slug}` });
+    const info = await app.inject(site(ctx.slug));
+    expect(info.statusCode).toBe(200);
+    expect(info.json()).toMatchObject({
+      slug: ctx.slug,
+      title: 'Product Docs',
+    });
+    expect(info.json().nav).toMatchObject([
+      { path: 'accueil', type: 'page' },
+      { path: 'guides', type: 'category' },
+    ]);
+
+    const home = await app.inject(page(ctx.slug, ''));
     expect(home.statusCode).toBe(200);
-    expect(home.headers['content-security-policy']).toContain(
-      "default-src 'none'"
+    expect(home.headers['content-type']).toContain('application/json');
+    expect(JSON.stringify(home.json().blocks)).toContain(
+      'Bienvenue dans la doc'
     );
-    expect(home.body).toContain('Bienvenue dans la doc');
-    expect(home.body).toContain('Premiers pas');
 
-    const page = await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}/guides/premiers-pas`,
-    });
-    expect(page.statusCode).toBe(200);
-    expect(page.body).toContain('Installer le serveur');
-
-    const search = await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}/_search?q=serveur`,
-    });
-    expect(search.statusCode).toBe(200);
-    expect(search.body).toContain(`/wiki/${ctx.slug}/guides/premiers-pas`);
-
-    const sitemap = await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}/sitemap.xml`,
-    });
-    expect(sitemap.statusCode).toBe(200);
-    expect(sitemap.body).toContain('/guides/premiers-pas</loc>');
+    const content = await app.inject(page(ctx.slug, 'guides/premiers-pas'));
+    expect(content.statusCode).toBe(200);
+    expect(content.json().title).toBe('Premiers pas');
+    expect(JSON.stringify(content.json().blocks)).toContain(
+      'Installer le serveur'
+    );
   });
 
-  it('redirects old addresses after a rename', async () => {
+  it('returns the new path of a renamed page', async () => {
     const ctx = await setup(uniqueSuffix());
     await app.inject({
       method: 'PUT',
@@ -172,10 +184,7 @@ describe('wiki publication (real database)', () => {
       headers: ctx.headers,
       payload: { slug: ctx.slug, access: 'public' },
     });
-    await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}/guides/premiers-pas`,
-    });
+    await app.inject(page(ctx.slug, 'guides/premiers-pas'));
 
     const renamed = await updateNode({
       nodeId: ctx.pageId,
@@ -191,24 +200,23 @@ describe('wiki publication (real database)', () => {
     });
     expect(renamed).toBe(true);
 
-    const old = await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}/guides/premiers-pas`,
-    });
-    expect(old.statusCode).toBe(301);
-    expect(old.headers.location).toBe(
-      `/wiki/${ctx.slug}/guides/demarrage-rapide`
-    );
+    const old = await app.inject(page(ctx.slug, 'guides/premiers-pas'));
+    expect(old.statusCode).toBe(200);
+    expect(old.json().path).toBe('guides/demarrage-rapide');
+    expect(old.json().title).toBe('Démarrage rapide');
   });
 
   it('protects a wiki published with an access link', async () => {
     const ctx = await setup(uniqueSuffix());
-    await app.inject({
+    const publish = await app.inject({
       method: 'PUT',
       url: `${ctx.base}/publication`,
       headers: ctx.headers,
-      payload: { slug: ctx.slug, access: 'link' },
+      payload: { access: 'link' },
     });
+    // No chosen address: the server gives an internal one.
+    const internal: string = publish.json().slug;
+    expect(internal).toMatch(/^lien-[0-9a-f]{20}$/);
 
     const link = await app.inject({
       method: 'POST',
@@ -216,25 +224,23 @@ describe('wiki publication (real database)', () => {
       headers: ctx.headers,
     });
     expect(link.statusCode).toBe(200);
-    const linkPath = new URL(link.json().linkUrl).pathname;
+    const token = tokenOf(link.json().linkUrl);
+    expect(token).toMatch(/^cwl_/);
 
-    const anonymous = await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}`,
+    expect((await app.inject(site(internal))).statusCode).toBe(404);
+
+    // The pasted link tells which wiki it opens.
+    const resolved = await app.inject({
+      method: 'POST',
+      url: '/public/wikis/access/resolve',
+      payload: { token },
     });
-    expect(anonymous.statusCode).toBe(404);
+    expect(resolved.json()).toEqual({ slug: internal });
 
-    const open = await app.inject({ method: 'GET', url: linkPath });
-    expect(open.statusCode).toBe(302);
-    const cookie = String(open.headers['set-cookie']).split(';')[0]!;
-
-    const reader = await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}`,
-      headers: { cookie },
-    });
+    const headers = { 'x-wiki-token': token };
+    const reader = await app.inject(site(internal, headers));
     expect(reader.statusCode).toBe(200);
-    expect(reader.headers['x-robots-tag']).toContain('noindex');
+    expect(reader.headers['cache-control']).toContain('private');
 
     // A new link revokes the previous one.
     await app.inject({
@@ -242,12 +248,16 @@ describe('wiki publication (real database)', () => {
       url: `${ctx.base}/publication/link`,
       headers: ctx.headers,
     });
-    const revoked = await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}`,
-      headers: { cookie },
-    });
-    expect(revoked.statusCode).toBe(404);
+    expect((await app.inject(site(internal, headers))).statusCode).toBe(404);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/public/wikis/access/resolve',
+          payload: { token },
+        })
+      ).statusCode
+    ).toBe(404);
   });
 
   it('refuses a slug already used and unpublishes', async () => {
@@ -274,11 +284,7 @@ describe('wiki publication (real database)', () => {
       headers: first.headers,
     });
     expect(removed.statusCode).toBe(200);
-    const gone = await app.inject({
-      method: 'GET',
-      url: `/wiki/${first.slug}`,
-    });
-    expect(gone.statusCode).toBe(404);
+    expect((await app.inject(site(first.slug))).statusCode).toBe(404);
   });
 
   it('answers 304 while the wiki is unchanged, and refreshes after an edit', async () => {
@@ -290,16 +296,13 @@ describe('wiki publication (real database)', () => {
       payload: { slug: ctx.slug, access: 'public' },
     });
 
-    const url = `/wiki/${ctx.slug}/guides/premiers-pas`;
-    const first = await app.inject({ method: 'GET', url });
+    const request = (headers: Record<string, string> = {}) =>
+      page(ctx.slug, 'guides/premiers-pas', headers);
+    const first = await app.inject(request());
     const etag = String(first.headers.etag);
     expect(etag).toMatch(/^W\//);
 
-    const unchanged = await app.inject({
-      method: 'GET',
-      url,
-      headers: { 'if-none-match': etag },
-    });
+    const unchanged = await app.inject(request({ 'if-none-match': etag }));
     expect(unchanged.statusCode).toBe(304);
 
     await database
@@ -322,50 +325,36 @@ describe('wiki publication (real database)', () => {
       .where('id', '=', ctx.pageId)
       .execute();
 
-    const changed = await app.inject({
-      method: 'GET',
-      url,
-      headers: { 'if-none-match': etag },
-    });
+    const changed = await app.inject(request({ 'if-none-match': etag }));
     expect(changed.statusCode).toBe(200);
-    expect(changed.body).toContain('Nouvelle version');
+    expect(JSON.stringify(changed.json().blocks)).toContain('Nouvelle version');
   });
 
-  it('keeps link readers signed in when the address changes', async () => {
+  it('keeps link readers in when the wiki is saved again', async () => {
     const ctx = await setup(uniqueSuffix());
-    await app.inject({
+    const publish = await app.inject({
       method: 'PUT',
       url: `${ctx.base}/publication`,
       headers: ctx.headers,
-      payload: { slug: ctx.slug, access: 'link' },
+      payload: { access: 'link' },
     });
+    const internal: string = publish.json().slug;
     const link = await app.inject({
       method: 'POST',
       url: `${ctx.base}/publication/link`,
       headers: ctx.headers,
     });
-    const open = await app.inject({
-      method: 'GET',
-      url: new URL(link.json().linkUrl).pathname,
-    });
-    const setCookie = String(open.headers['set-cookie']);
-    expect(setCookie).toContain('Path=/wiki/;');
-    const cookie = setCookie.split(';')[0]!;
+    const headers = { 'x-wiki-token': tokenOf(link.json().linkUrl) };
 
-    const renamedSlug = `${ctx.slug}-v2`;
-    await app.inject({
+    const again = await app.inject({
       method: 'PUT',
       url: `${ctx.base}/publication`,
       headers: ctx.headers,
-      payload: { slug: renamedSlug, access: 'link' },
+      payload: { access: 'link', colors: { accent: '#ff5500' } },
     });
+    expect(again.json().slug).toBe(internal);
 
-    const reader = await app.inject({
-      method: 'GET',
-      url: `/wiki/${renamedSlug}`,
-      headers: { cookie },
-    });
-    expect(reader.statusCode).toBe(200);
+    expect((await app.inject(site(internal, headers))).statusCode).toBe(200);
   });
 
   it('stops serving a disabled workspace and frees a deleted wiki address', async () => {
@@ -376,18 +365,14 @@ describe('wiki publication (real database)', () => {
       headers: ctx.headers,
       payload: { slug: ctx.slug, access: 'public' },
     });
-    expect(
-      (await app.inject({ method: 'GET', url: `/wiki/${ctx.slug}` })).statusCode
-    ).toBe(200);
+    expect((await app.inject(site(ctx.slug))).statusCode).toBe(200);
 
     await database
       .updateTable('workspaces')
       .set({ status: WorkspaceStatus.Inactive })
       .where('id', '=', ctx.workspace.id)
       .execute();
-    expect(
-      (await app.inject({ method: 'GET', url: `/wiki/${ctx.slug}` })).statusCode
-    ).toBe(404);
+    expect((await app.inject(site(ctx.slug))).statusCode).toBe(404);
 
     await deleteWikiPublication(ctx.wikiId);
     const publication = await database
@@ -398,7 +383,7 @@ describe('wiki publication (real database)', () => {
     expect(publication).toBeUndefined();
   });
 
-  it('keeps redirects working after the address changes or a republication', async () => {
+  it('keeps old paths working after the address changes or a republication', async () => {
     const ctx = await setup(uniqueSuffix());
     const publish = (slug: string) =>
       app.inject({
@@ -422,21 +407,18 @@ describe('wiki publication (real database)', () => {
       });
 
     await publish(ctx.slug);
-    await app.inject({ method: 'GET', url: `/wiki/${ctx.slug}` });
+    await app.inject(site(ctx.slug));
 
     const newSlug = `${ctx.slug}-v2`;
     await publish(newSlug);
-    await app.inject({ method: 'GET', url: `/wiki/${newSlug}` });
+    await app.inject(page(newSlug, ''));
     await rename('Démarrage');
 
-    const afterSlugChange = await app.inject({
-      method: 'GET',
-      url: `/wiki/${newSlug}/guides/premiers-pas`,
-    });
-    expect(afterSlugChange.statusCode).toBe(301);
-    expect(afterSlugChange.headers.location).toBe(
-      `/wiki/${newSlug}/guides/demarrage`
+    const afterSlugChange = await app.inject(
+      page(newSlug, 'guides/premiers-pas')
     );
+    expect(afterSlugChange.statusCode).toBe(200);
+    expect(afterSlugChange.json().path).toBe('guides/demarrage');
 
     // Unpublish then publish again at the same address.
     await app.inject({
@@ -445,17 +427,12 @@ describe('wiki publication (real database)', () => {
       headers: ctx.headers,
     });
     await publish(newSlug);
-    await app.inject({ method: 'GET', url: `/wiki/${newSlug}` });
+    await app.inject(page(newSlug, ''));
     await rename('Mise en route');
 
-    const afterRepublish = await app.inject({
-      method: 'GET',
-      url: `/wiki/${newSlug}/guides/demarrage`,
-    });
-    expect(afterRepublish.statusCode).toBe(301);
-    expect(afterRepublish.headers.location).toBe(
-      `/wiki/${newSlug}/guides/mise-en-route`
-    );
+    const afterRepublish = await app.inject(page(newSlug, 'guides/demarrage'));
+    expect(afterRepublish.statusCode).toBe(200);
+    expect(afterRepublish.json().path).toBe('guides/mise-en-route');
   });
 
   it('starts a new access link after the wiki was public', async () => {
@@ -474,21 +451,12 @@ describe('wiki publication (real database)', () => {
       url: `${ctx.base}/publication/link`,
       headers: ctx.headers,
     });
-    const open = await app.inject({
-      method: 'GET',
-      url: new URL(link.json().linkUrl).pathname,
-    });
-    const cookie = String(open.headers['set-cookie']).split(';')[0]!;
+    const headers = { 'x-wiki-token': tokenOf(link.json().linkUrl) };
 
     await publish('public');
     const back = await publish('link');
     expect(back.json().hasLink).toBe(false);
 
-    const oldReader = await app.inject({
-      method: 'GET',
-      url: `/wiki/${ctx.slug}`,
-      headers: { cookie },
-    });
-    expect(oldReader.statusCode).toBe(404);
+    expect((await app.inject(site(ctx.slug, headers))).statusCode).toBe(404);
   });
 });

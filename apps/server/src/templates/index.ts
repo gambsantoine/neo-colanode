@@ -24,7 +24,3 @@ export const workspaceInvitationTemplate = handlebars.compile(
 export const homeTemplate = handlebars.compile(
   fs.readFileSync(path.join(templatesDir, 'home.html'), 'utf8')
 );
-
-export const wikiPageTemplate = handlebars.compile(
-  fs.readFileSync(path.join(templatesDir, 'wiki-page.html'), 'utf8')
-);

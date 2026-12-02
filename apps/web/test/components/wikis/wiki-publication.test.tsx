@@ -78,6 +78,7 @@ const buildPublication = (
   slug: 'product-docs',
   access: 'public',
   homeNodeId: null,
+  colors: { accent: null, background: null, text: null },
   url: 'https://colanode.test/wiki/product-docs',
   hasLink: false,
   createdAt: '2026-01-01T00:00:00.000Z',
@@ -247,6 +248,7 @@ describe('components/wikis/WikiPublication', () => {
         wikiId: 'wiki1',
         slug: 'my-docs',
         access: 'public',
+        colors: { accent: null, background: null, text: null },
       });
     });
 
@@ -298,6 +300,7 @@ describe('components/wikis/WikiPublication', () => {
         wikiId: 'wiki1',
         slug: 'product-docs',
         access: 'public',
+        colors: { accent: null, background: null, text: null },
       });
 
       act(() => {
@@ -468,6 +471,70 @@ describe('components/wikis/WikiPublication', () => {
       });
     });
 
+    it('saves the chosen colors with the publication', async () => {
+      const user = userEvent.setup();
+      setPublication(buildPublication());
+      renderPublication();
+
+      const accent = screen.getByLabelText('Accent');
+      await user.type(accent, '#FF5500');
+      expect(saveButton('Update publication')).toBeEnabled();
+
+      await user.click(saveButton('Update publication'));
+      expect(mutateCall(0).input).toMatchObject({
+        type: 'wiki.publication.update',
+        colors: { accent: '#ff5500', background: null, text: null },
+      });
+    });
+
+    it('ignores a color that is not complete', async () => {
+      const user = userEvent.setup();
+      setPublication(buildPublication());
+      renderPublication();
+
+      await user.type(screen.getByLabelText('Accent'), '#ff55');
+      expect(saveButton('Update publication')).toBeDisabled();
+    });
+
+    it('shows the saved colors and resets them', async () => {
+      const user = userEvent.setup();
+      setPublication(
+        buildPublication({
+          colors: { accent: '#ff5500', background: null, text: null },
+        })
+      );
+      renderPublication();
+
+      expect(screen.getByLabelText('Accent')).toHaveValue('#ff5500');
+      await user.click(screen.getAllByRole('button', { name: 'Reset' })[0]!);
+      expect(screen.getByLabelText('Accent')).toHaveValue('');
+
+      await user.click(saveButton('Update publication'));
+      expect(mutateCall(0).input).toMatchObject({
+        colors: { accent: null, background: null, text: null },
+      });
+    });
+
+    it('warns when the colors are hard to read together', async () => {
+      const user = userEvent.setup();
+      setPublication(buildPublication());
+      renderPublication();
+
+      expect(screen.queryByText(/hard to read/)).not.toBeInTheDocument();
+      await user.type(screen.getByLabelText('Background'), '#ffffff');
+      await user.type(screen.getByLabelText('Text'), '#eeeeee');
+      expect(screen.getByRole('alert')).toHaveTextContent(/hard to read/);
+    });
+
+    it('does not offer colors to a private wiki', async () => {
+      const user = userEvent.setup();
+      setPublication(buildPublication());
+      renderPublication();
+
+      await user.click(screen.getByRole('radio', { name: /Private/ }));
+      expect(screen.queryByLabelText('Accent')).not.toBeInTheDocument();
+    });
+
     it('marks an access change as dirty', async () => {
       const user = userEvent.setup();
       setPublication(buildPublication());
@@ -522,9 +589,9 @@ describe('components/wikis/WikiPublication', () => {
       setPublication(buildPublication({ access: 'link', hasLink: true }));
       renderPublication();
 
-      expect(
-        screen.getByLabelText('Address (works after opening the access link)')
-      ).toHaveValue('https://colanode.test/wiki/product-docs');
+      // A wiki shared by link has no address to show or edit.
+      expect(screen.queryByLabelText('Address')).toBeNull();
+      expect(screen.queryByLabelText('Public address')).toBeNull();
       expect(
         screen.getByText(/An access link exists\. For security/)
       ).toBeInTheDocument();
