@@ -1,5 +1,6 @@
 import { createRouter } from '@tanstack/react-router';
 
+import { AppError } from '@colanode/ui/components/app/app-error';
 import { authRoute } from '@colanode/ui/routes/auth';
 import { loginRoute } from '@colanode/ui/routes/auth/login';
 import { registerRoute } from '@colanode/ui/routes/auth/register';
@@ -129,7 +130,12 @@ export const routeTree = rootRoute.addChildren([
   ]),
 ]);
 
-export const router = createRouter({ routeTree });
+export const router = createRouter({
+  routeTree,
+  defaultErrorComponent: ({ error, reset }) => (
+    <AppError error={error} onRetry={reset} />
+  ),
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

@@ -73,12 +73,14 @@ export const Container = ({
           </div>
         </div>
         <ScrollArea ref={scrollAreaRef} className="overflow-hidden h-full">
-          <ScrollViewport ref={scrollViewportRef} className="h-full">
+          <ScrollViewport
+            ref={scrollViewportRef}
+            // Radix wraps the content in a `display: table` div, which keeps
+            // it from filling the height: a flush page needs the full height.
+            className={cn('h-full', flush && '[&>div]:!block [&>div]:!h-full')}
+          >
             <div
-              className={cn(
-                'min-h-0 flex-1 h-full',
-                !flush && 'lg:px-10 px-4'
-              )}
+              className={cn('min-h-0 flex-1 h-full', !flush && 'lg:px-10 px-4')}
             >
               {children}
             </div>

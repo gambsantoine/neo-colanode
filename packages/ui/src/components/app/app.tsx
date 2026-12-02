@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import { DndProvider } from 'react-dnd';
 
 import { AppType } from '@colanode/client/types';
+import { AppErrorBoundary } from '@colanode/ui/components/app/app-error';
 import { AppProvider } from '@colanode/ui/components/app/app-provider';
 import { Toaster } from '@colanode/ui/components/ui/sonner';
 import { TooltipProvider } from '@colanode/ui/components/ui/tooltip';
@@ -20,7 +21,9 @@ export const App = ({ type }: AppProps) => {
     <QueryClientProvider client={queryClientRef.current}>
       <DndProvider backend={HTML5Backend}>
         <TooltipProvider>
-          <AppProvider type={type} />
+          <AppErrorBoundary>
+            <AppProvider type={type} />
+          </AppErrorBoundary>
         </TooltipProvider>
         <Toaster />
       </DndProvider>
