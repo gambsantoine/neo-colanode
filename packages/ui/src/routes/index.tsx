@@ -49,6 +49,10 @@ import {
 import {
   workspaceToolsDrawioMaskRoute,
   workspaceToolsDrawioRoute,
+  workspaceToolsEncoderMaskRoute,
+  workspaceToolsEncoderRoute,
+  workspaceToolsImageMaskRoute,
+  workspaceToolsImageRoute,
   workspaceToolsJsonMaskRoute,
   workspaceToolsJsonRoute,
   workspaceToolsMermaidMaskRoute,
@@ -97,6 +101,8 @@ export const routeTree = rootRoute.addChildren([
     workspaceToolsJsonRoute,
     workspaceToolsQrCodeRoute,
     workspaceToolsPasswordRoute,
+    workspaceToolsEncoderRoute,
+    workspaceToolsImageRoute,
   ]),
   workspaceMaskRoute.addChildren([
     workspaceRedirectMaskRoute,
@@ -118,6 +124,8 @@ export const routeTree = rootRoute.addChildren([
     workspaceToolsJsonMaskRoute,
     workspaceToolsQrCodeMaskRoute,
     workspaceToolsPasswordMaskRoute,
+    workspaceToolsEncoderMaskRoute,
+    workspaceToolsImageMaskRoute,
   ]),
 ]);
 
