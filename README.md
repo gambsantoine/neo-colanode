@@ -33,7 +33,7 @@
 - **draw.io local** : éditeur draw.io embarqué dans l'application (menu *Outils*), sans `embed.diagrams.net` ni autre service externe. Il est téléchargé une seule fois au build avec `npm run fetch:drawio -w @colanode/scripts` (version et empreinte figées dans `scripts/src/drawio/index.ts`).
 - **Titre et catégories des pages** : titre modifiable en haut de la page et catégories (`#tag`) propres au workspace, utilisables dans la recherche (Ctrl/Cmd+K) : `#infra sauvegarde`.
 - **Volet d'informations des pages** : un bouton ouvre à droite les tags, l'emplacement, l'auteur, les dates, le nombre de mots, le temps de lecture et les sous-pages ; les dates de création et de modification s'affichent sous le titre.
-- **Wikis publiables** : type d'espace dédié à la documentation (pages, catégories, dossiers, sans canaux ni bases de données), publiable par **lien d'accès secret** ou à une **adresse publique lisible** (`/wiki/doc-produit/guides/premiers-pas` dans l'application web). Le serveur ne fait que servir le **contenu** en JSON ; l'affichage (navigation, sommaire, images, menu mobile) est assuré par l'application web sous `/wiki` (ni recherche ni formulaire : un wiki s'ouvre par son lien secret `/wiki/_/s/<chaîne aléatoire>` ou, s'il est public, par son adresse unique) ; les anciennes adresses d'une page renommée continuent de fonctionner. Les couleurs (accent, fond, texte) se règlent dans les paramètres de publication du wiki. Les diagrammes PlantUML sont affichés sous forme de code source.
+- **Wikis publiables (bêta, à ne pas utiliser)** : fonctionnalité incomplète, qui va changer ; ne publiez aucun wiki pour l'instant. type d'espace dédié à la documentation (pages, catégories, dossiers, sans canaux ni bases de données), publiable par **lien d'accès secret** ou à une **adresse publique lisible** (`/wiki/doc-produit/guides/premiers-pas` dans l'application web). Le serveur ne fait que servir le **contenu** en JSON ; l'affichage (navigation, sommaire, images, menu mobile) est assuré par l'application web sous `/wiki` (ni recherche ni formulaire : un wiki s'ouvre par son lien secret `/wiki/_/s/<chaîne aléatoire>` ou, s'il est public, par son adresse unique) ; les anciennes adresses d'une page renommée continuent de fonctionner. Les couleurs (accent, fond, texte) se règlent dans les paramètres de publication du wiki. Les diagrammes PlantUML sont affichés sous forme de code source.
 - **Pseudo** : choisi à l'inscription (généré pour les comptes existants), il remplace le vrai nom sur les pages publiques.
 - **Export PDF / impression** : export d'une page en PDF (A4) sur desktop, impression via une iframe isolée sur le web ; les diagrammes PlantUML sont inclus.
 - **API publique REST** (`/api`) : workspaces, espaces, nœuds et documents, avec pagination et versioning, authentifiée par **clé API** (`Authorization: Bearer …`).
@@ -46,6 +46,7 @@
 
 | Date | Changement |
 | --- | --- |
+| 01/12/2026 | Version 2.5.0 (images Docker) et serveur MCP 1.2.0 : visionneuse d'images et de diagrammes (zoom, navigation), sommaire des pages dans la barre latérale, outils en pleine hauteur ; wikis publiables signalés en bêta |
 | 30/11/2026 | API publique et serveur MCP 1.2.0 : création et édition des présentations (outils `read_presentation`, `create_presentation`, `write_presentation`) |
 | 30/11/2026 | Wikis : le serveur ne sert plus que du JSON, l'affichage passe par le lecteur de l'application web (`/wiki/…`) ; couleurs (accent, fond, texte) réglables par publication |
 | 17/11/2026 | Wikis publiables (lien d'accès ou adresse publique), pseudo des comptes, volet d'informations des pages, wikis dans l'API et le serveur MCP 1.1.0 |
@@ -67,8 +68,9 @@
 | ✅ | Bloc et outil PlantUML (rendu local) | |
 | ✅ | Export PDF / impression | |
 | ✅ | API publique + clés API | |
-| ✅ | Serveur MCP | |
-| ✅ | Wikis publiables (lien d'accès, adresse publique) | Migrations serveur 00034 à 00036 |
+| ✅ | Serveur MCP (1.2.0 : présentations) | |
+| ✅ | Visionneuse d'images et de diagrammes | Zoom, navigation entre les éléments de la page |
+| 🚧 | Wikis publiables (lien d'accès, adresse publique) | Bêta, à ne pas utiliser ; migrations serveur 00034 à 00036 |
 | ✅ | Pseudo des comptes et volet d'informations des pages | |
 | ⏳ | Recherche globale dans le workspace (Ctrl/Cmd+K, index FTS5 local) | |
 | ⏳ | Centre de notifications (mentions) + notifications desktop | |
@@ -177,7 +179,7 @@ Le serveur s'installe sans cloner le repo : seul Node.js 20 ou plus est nécessa
 claude mcp add colanode \
   -e COLANODE_URL=http://localhost:3000 \
   -e COLANODE_API_KEY=<votre clé API> \
-  -- npx -y https://github.com/gambsantoine/neo-colanode/releases/download/mcp-v1.1.0/colanode-mcp-1.1.0.tgz
+  -- npx -y https://github.com/gambsantoine/neo-colanode/releases/download/mcp-v1.2.0/colanode-mcp-1.2.0.tgz
 ```
 
 **Autres clients MCP** (Claude Desktop, Cursor, etc.) :
@@ -189,7 +191,7 @@ claude mcp add colanode \
       "command": "npx",
       "args": [
         "-y",
-        "https://github.com/gambsantoine/neo-colanode/releases/download/mcp-v1.1.0/colanode-mcp-1.1.0.tgz"
+        "https://github.com/gambsantoine/neo-colanode/releases/download/mcp-v1.2.0/colanode-mcp-1.2.0.tgz"
       ],
       "env": {
         "COLANODE_URL": "http://localhost:3000",
