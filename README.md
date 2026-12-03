@@ -31,9 +31,11 @@
 - **Catégories** : nouveau type de nœud `category` pour regrouper pages, canaux, bases et dossiers à l'intérieur d'un espace, avec glisser-déposer entre catégories.
 - **Diagrammes PlantUML** : commande `/plantuml` dans l'éditeur et outil PlantUML dédié (menu *Outils*). Le rendu est fait **100 % en local** (`@plantuml/core` + Graphviz WASM), sans appel réseau.
 - **draw.io local** : éditeur draw.io embarqué dans l'application (menu *Outils*), sans `embed.diagrams.net` ni autre service externe. Il est téléchargé une seule fois au build avec `npm run fetch:drawio -w @colanode/scripts` (version et empreinte figées dans `scripts/src/drawio/index.ts`).
+- **Présentations** : nœud `presentation` écrit en Markdown **Slidev** ou en HTML/Markdown **Reveal.js**, avec éditeur Monaco, aperçu, vue présentateur (notes, minuteur) et export. Colanode ne fait qu'héberger le deck : la mise en forme vient de ses balises `<style>` et `style=` (seule la taille de la slide est fixée) ; les scripts ne sont jamais exécutés (iframe en sandbox avec CSP). Un bouton **Image** insère une image (1 Mo max) dans la source.
+- **Outils** (menu *Outils*, calculés dans le navigateur) : éditeurs PlantUML, Mermaid et draw.io, formateur JSON/YAML, générateur de QR code et de mots de passe, **encodeur / décodeur** (Base64, URL, hex, hachages SHA, lecture de JWT) et **convertisseur d'images** (redimensionner, compresser, WebP/JPEG/PNG).
 - **Titre et catégories des pages** : titre modifiable en haut de la page et catégories (`#tag`) propres au workspace, utilisables dans la recherche (Ctrl/Cmd+K) : `#infra sauvegarde`.
 - **Volet d'informations des pages** : un bouton ouvre à droite les tags, l'emplacement, l'auteur, les dates, le nombre de mots, le temps de lecture et les sous-pages ; les dates de création et de modification s'affichent sous le titre.
-- **Wikis publiables (bêta, à ne pas utiliser)** : fonctionnalité incomplète, qui va changer ; ne publiez aucun wiki pour l'instant. type d'espace dédié à la documentation (pages, catégories, dossiers, sans canaux ni bases de données), publiable par **lien d'accès secret** ou à une **adresse publique lisible** (`/wiki/doc-produit/guides/premiers-pas` dans l'application web). Le serveur ne fait que servir le **contenu** en JSON ; l'affichage (navigation, sommaire, images, menu mobile) est assuré par l'application web sous `/wiki` (ni recherche ni formulaire : un wiki s'ouvre par son lien secret `/wiki/_/s/<chaîne aléatoire>` ou, s'il est public, par son adresse unique) ; les anciennes adresses d'une page renommée continuent de fonctionner. Les couleurs (accent, fond, texte) se règlent dans les paramètres de publication du wiki. Les diagrammes PlantUML sont affichés sous forme de code source.
+- **Wikis publiables (bêta, à ne pas utiliser)** : fonctionnalité incomplète, qui va changer ; ne publiez aucun wiki pour l'instant. Type d'espace dédié à la documentation (pages, catégories, dossiers, sans canaux ni bases de données), publiable par **lien d'accès secret** ou à une **adresse publique lisible** (`/wiki/doc-produit/guides/premiers-pas` dans l'application web). Le serveur ne fait que servir le **contenu** en JSON ; l'affichage (navigation, sommaire, images, menu mobile) est assuré par l'application web sous `/wiki` (ni recherche ni formulaire : un wiki s'ouvre par son lien secret `/wiki/_/s/<chaîne aléatoire>` ou, s'il est public, par son adresse unique) ; les anciennes adresses d'une page renommée continuent de fonctionner. Les couleurs (accent, fond, texte) se règlent dans les paramètres de publication du wiki. Les diagrammes PlantUML sont affichés sous forme de code source.
 - **Pseudo** : choisi à l'inscription (généré pour les comptes existants), il remplace le vrai nom sur les pages publiques.
 - **Export PDF / impression** : export d'une page en PDF (A4) sur desktop, impression via une iframe isolée sur le web ; les diagrammes PlantUML sont inclus.
 - **API publique REST** (`/api`) : workspaces, espaces, nœuds et documents, avec pagination et versioning, authentifiée par **clé API** (`Authorization: Bearer …`).
@@ -46,6 +48,7 @@
 
 | Date | Changement |
 | --- | --- |
+| 03/12/2026 | Outils encodeur / décodeur et convertisseur d'images ; slides libres de leur style (sans Tailwind), iframe en sandbox, insertion d'images ; écran d'erreur au lieu de l'écran blanc ; présentations en pleine hauteur ; mises à jour de sécurité des dépendances ; wikis : JSON + lecteur web |
 | 01/12/2026 | Version 2.5.0 (images Docker) et serveur MCP 1.2.0 : visionneuse d'images et de diagrammes (zoom, navigation), sommaire des pages dans la barre latérale, outils en pleine hauteur ; wikis publiables signalés en bêta |
 | 30/11/2026 | API publique et serveur MCP 1.2.0 : création et édition des présentations (outils `read_presentation`, `create_presentation`, `write_presentation`) |
 | 30/11/2026 | Wikis : le serveur ne sert plus que du JSON, l'affichage passe par le lecteur de l'application web (`/wiki/…`) ; couleurs (accent, fond, texte) réglables par publication |
@@ -69,6 +72,8 @@
 | ✅ | Export PDF / impression | |
 | ✅ | API publique + clés API | |
 | ✅ | Serveur MCP (1.2.0 : présentations) | |
+| ✅ | Outils encodeur / décodeur et convertisseur d'images | Calculés dans le navigateur |
+| ✅ | Présentations Slidev / Reveal.js | Style libre, iframe en sandbox, insertion d'images |
 | ✅ | Visionneuse d'images et de diagrammes | Zoom, navigation entre les éléments de la page |
 | 🚧 | Wikis publiables (lien d'accès, adresse publique) | Bêta, à ne pas utiliser ; migrations serveur 00034 à 00036 |
 | ✅ | Pseudo des comptes et volet d'informations des pages | |
