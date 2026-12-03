@@ -331,6 +331,9 @@ interface WikiPublicationTable {
   slug: ColumnType<string, string, string>;
   access: ColumnType<WikiAccess, WikiAccess, WikiAccess>;
   home_node_id: ColumnType<string | null, string | null, string | null>;
+  accent_color: ColumnType<string | null, string | null, string | null>;
+  background_color: ColumnType<string | null, string | null, string | null>;
+  text_color: ColumnType<string | null, string | null, string | null>;
   link_token_hash: ColumnType<string | null, string | null, string | null>;
   link_token_salt: ColumnType<string | null, string | null, string | null>;
   created_at: ColumnType<Date, Date, never>;

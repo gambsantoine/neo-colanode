@@ -28,11 +28,13 @@ import {
 interface CategorySidebarDropdownProps {
   category: LocalCategoryNode;
   allowChannels?: boolean;
+  allowDatabases?: boolean;
 }
 
 export const CategorySidebarDropdown = ({
   category,
   allowChannels = true,
+  allowDatabases = true,
 }: CategorySidebarDropdownProps) => {
   const [openCreatePage, setOpenCreatePage] = useState(false);
   const [openCreatePresentation, setOpenCreatePresentation] = useState(false);
@@ -75,13 +77,15 @@ export const CategorySidebarDropdown = ({
               <span>Add channel</span>
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onSelect={() => setOpenCreateDatabase(true)}
-            className="flex flex-row items-center gap-2 cursor-pointer"
-          >
-            <Database className="size-4" />
-            <span>Add database</span>
-          </DropdownMenuItem>
+          {allowDatabases && (
+            <DropdownMenuItem
+              onSelect={() => setOpenCreateDatabase(true)}
+              className="flex flex-row items-center gap-2 cursor-pointer"
+            >
+              <Database className="size-4" />
+              <span>Add database</span>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => setOpenCreateFolder(true)}
             className="flex flex-row items-center gap-2 cursor-pointer"

@@ -4,11 +4,15 @@ import { toast } from 'sonner';
 
 import { LocalWikiNode } from '@colanode/client/types';
 import {
+  colorContrast,
   hasNodeRole,
   isValidWikiSlug,
+  isWikiColor,
+  MIN_TEXT_CONTRAST,
   NodeRole,
   slugify,
   WikiAccess,
+  WikiColors,
 } from '@colanode/core';
 import { Button } from '@colanode/ui/components/ui/button';
 import { Input } from '@colanode/ui/components/ui/input';
@@ -50,6 +54,146 @@ const MODES: {
     icon: Globe,
   },
 ];
+
+const NO_COLORS: WikiColors = { accent: null, background: null, text: null };
+
+// What the reader uses without a chosen color.
+const DEFAULT_COLORS = {
+  accent: '#171717',
+  background: '#ffffff',
+  text: '#0a0a0a',
+};
+
+const COLOR_FIELDS: { key: keyof WikiColors; label: string; help: string }[] = [
+  { key: 'accent', label: 'Accent', help: 'Links, active entries, buttons' },
+  { key: 'background', label: 'Background', help: 'Page background' },
+  { key: 'text', label: 'Text', help: 'Body text' },
+];
+
+const sameColors = (a: WikiColors, b: WikiColors) =>
+  a.accent === b.accent && a.background === b.background && a.text === b.text;
+
+const ColorField = ({
+  id,
+  label,
+  help,
+  value,
+  fallback,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  help: string;
+  value: string | null;
+  fallback: string;
+  onChange: (value: string | null) => void;
+}) => {
+  const [draft, setDraft] = useState(value ?? '');
+  useEffect(() => setDraft(value ?? ''), [value]);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          aria-label={`${label} color`}
+          value={value ?? fallback}
+          onChange={(event) => onChange(event.target.value.toLowerCase())}
+          className="h-9 w-10 shrink-0 cursor-pointer rounded-md border bg-transparent p-1"
+        />
+        <Input
+          id={id}
+          value={draft}
+          placeholder="Default"
+          maxLength={7}
+          className="font-mono"
+          onChange={(event) => {
+            const next = event.target.value.trim();
+            setDraft(next);
+            if (next === '') {
+              onChange(null);
+            } else if (isWikiColor(next)) {
+              onChange(next.toLowerCase());
+            }
+          }}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={value === null}
+          onClick={() => onChange(null)}
+        >
+          Reset
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{help}</p>
+    </div>
+  );
+};
+
+const WikiColorSettings = ({
+  colors,
+  onChange,
+}: {
+  colors: WikiColors;
+  onChange: (colors: WikiColors) => void;
+}) => {
+  const background = colors.background ?? DEFAULT_COLORS.background;
+  const text = colors.text ?? DEFAULT_COLORS.text;
+  const accent = colors.accent ?? DEFAULT_COLORS.accent;
+  const textContrast = colorContrast(background, text);
+  const accentContrast = colorContrast(background, accent);
+  const weak =
+    textContrast < MIN_TEXT_CONTRAST || accentContrast < MIN_TEXT_CONTRAST;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h3 className="text-sm font-medium">Colors</h3>
+        <p className="text-xs text-muted-foreground">
+          Applied to the published wiki, in light and dark mode. Leave empty to
+          follow the default theme.
+        </p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {COLOR_FIELDS.map((field) => (
+          <ColorField
+            key={field.key}
+            id={`wiki-color-${field.key}`}
+            label={field.label}
+            help={field.help}
+            value={colors[field.key]}
+            fallback={DEFAULT_COLORS[field.key]}
+            onChange={(value) => onChange({ ...colors, [field.key]: value })}
+          />
+        ))}
+      </div>
+      <div
+        className="rounded-md border p-4 text-sm"
+        style={{ backgroundColor: background, color: text }}
+        aria-label="Preview"
+      >
+        <p className="font-semibold">Preview</p>
+        <p>
+          Body text with a{' '}
+          <span style={{ color: accent }} className="underline">
+            link
+          </span>
+          .
+        </p>
+      </div>
+      {weak && (
+        <p role="alert" className="text-xs text-amber-600">
+          These colors are hard to read together (contrast{' '}
+          {Math.min(textContrast, accentContrast).toFixed(1)}:1, at least{' '}
+          {MIN_TEXT_CONTRAST}:1 recommended).
+        </p>
+      )}
+    </div>
+  );
+};
 
 const CopyField = ({ id, value }: { id: string; value: string }) => {
   const [copied, setCopied] = useState(false);
@@ -98,13 +242,25 @@ export const WikiPublication = ({ wiki, role }: WikiPublicationProps) => {
   const [mode, setMode] = useState<PublicationMode>('private');
   const [slug, setSlug] = useState(() => slugify(wiki.name));
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
+  const [colors, setColors] = useState<WikiColors>(NO_COLORS);
 
+  const savedColors = publication?.colors ?? NO_COLORS;
   useEffect(() => {
     if (publication) {
       setMode(publication.access);
-      setSlug(publication.slug);
+      // The address of a wiki shared by link is internal: never edited.
+      if (publication.access === 'public') {
+        setSlug(publication.slug);
+      }
+      setColors(publication.colors ?? NO_COLORS);
     }
-  }, [publication?.access, publication?.slug]);
+  }, [
+    publication?.access,
+    publication?.slug,
+    publication?.colors?.accent,
+    publication?.colors?.background,
+    publication?.colors?.text,
+  ]);
 
   const normalizedSlug = slug.trim().toLowerCase();
   const debouncedSlug = useDebouncedValue(normalizedSlug, 400);
@@ -122,7 +278,7 @@ export const WikiPublication = ({ wiki, role }: WikiPublicationProps) => {
       enabled:
         isAdmin &&
         publicationQuery.data !== undefined &&
-        mode !== 'private' &&
+        mode === 'public' &&
         debouncedSlug === normalizedSlug &&
         isValidWikiSlug(debouncedSlug) &&
         debouncedSlug !== publication?.slug,
@@ -142,7 +298,9 @@ export const WikiPublication = ({ wiki, role }: WikiPublicationProps) => {
 
   const isDirty =
     (publication?.access ?? 'private') !== mode ||
-    (mode !== 'private' && publication?.slug !== normalizedSlug);
+    (mode !== 'private' &&
+      ((mode === 'public' && publication?.slug !== normalizedSlug) ||
+        !sameColors(colors, savedColors)));
 
   const save = () => {
     if (mode === 'private') {
@@ -169,8 +327,9 @@ export const WikiPublication = ({ wiki, role }: WikiPublicationProps) => {
         type: 'wiki.publication.update',
         userId: workspace.userId,
         wikiId: wiki.id,
-        slug: normalizedSlug,
+        ...(mode === 'public' ? { slug: normalizedSlug } : {}),
         access: mode,
+        colors,
       },
       onSuccess(output) {
         publicationQuery.refetch();
@@ -234,7 +393,7 @@ export const WikiPublication = ({ wiki, role }: WikiPublicationProps) => {
         ))}
       </div>
 
-      {mode !== 'private' && (
+      {mode === 'public' && (
         <div className="flex flex-col gap-2">
           <Label htmlFor="wiki-slug">Address</Label>
           <div className="flex items-center gap-2">
@@ -266,6 +425,10 @@ export const WikiPublication = ({ wiki, role }: WikiPublicationProps) => {
         </div>
       )}
 
+      {mode !== 'private' && (
+        <WikiColorSettings colors={colors} onChange={setColors} />
+      )}
+
       {mode !== 'private' && <WikiPublicationNotice wikiId={wiki.id} />}
 
       <div className="flex justify-end">
@@ -275,7 +438,7 @@ export const WikiPublication = ({ wiki, role }: WikiPublicationProps) => {
           disabled={
             isPending ||
             !isDirty ||
-            (mode !== 'private' && (!slugValid || slugTaken))
+            (mode === 'public' && (!slugValid || slugTaken))
           }
         >
           {mode === 'private'
@@ -290,14 +453,12 @@ export const WikiPublication = ({ wiki, role }: WikiPublicationProps) => {
 
       {publication && (
         <div className="flex flex-col gap-4 rounded-md border p-4">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="wiki-url">
-              {publication.access === 'public'
-                ? 'Public address'
-                : 'Address (works after opening the access link)'}
-            </Label>
-            <CopyField id="wiki-url" value={publication.url} />
-          </div>
+          {publication.access === 'public' && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="wiki-url">Public address</Label>
+              <CopyField id="wiki-url" value={publication.url} />
+            </div>
+          )}
 
           {publication.access === 'link' && (
             <div className="flex flex-col gap-2">

@@ -1,26 +1,21 @@
+import { timingSafeEqual } from 'node:crypto';
+
 import { FastifyRequest } from 'fastify';
 import { sha256 } from 'js-sha256';
 
-import { WikiPublicationOutput } from '@colanode/core';
+import { WikiColors, WikiPublicationOutput } from '@colanode/core';
 import { SelectWikiPublication } from '@colanode/server/data/schema';
 import { config } from '@colanode/server/lib/config';
 import { generateUrl } from '@colanode/server/lib/fastify';
 import { uuid } from '@colanode/server/lib/utils';
 
 const WIKI_LINK_TOKEN_PREFIX = 'cwl_';
+
+// A wiki shared by link has no chosen address: it only needs a unique one
+// internally. It is never shown and gives no access without the secret.
+export const generateInternalWikiSlug = (): string =>
+  `lien-${uuid().replace(/-/g, '').slice(0, 20)}`;
 const ID_LENGTH = 28;
-
-const WIKI_ACCESS_COOKIE = 'colanode_wiki';
-
-// One cookie per wiki, scoped to every wiki address: changing the address
-// of a wiki keeps its readers signed in.
-export const wikiAccessCookieName = (wikiId: string): string =>
-  `${WIKI_ACCESS_COOKIE}_${wikiId}`;
-
-export const wikiAccessCookiePath = (): string => {
-  const prefix = config.pathPrefix ? `/${config.pathPrefix}` : '';
-  return `${prefix}/wiki/`;
-};
 
 export const generateWikiLinkToken = (wikiId: string) => {
   const salt = uuid();
@@ -61,20 +56,39 @@ export const verifyWikiLinkToken = (
     return false;
   }
 
-  return (
-    sha256(parsed.secret + publication.link_token_salt) ===
-    publication.link_token_hash
+  const expected = Buffer.from(publication.link_token_hash);
+  const actual = Buffer.from(
+    sha256(parsed.secret + publication.link_token_salt)
   );
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 };
 
-// Base address of the server (scheme, host and path prefix).
-export const buildServerBaseUrl = (request: FastifyRequest): string =>
-  generateUrl(request, '');
+// Address of the web app that shows the published wikis: the configured
+// web domain, otherwise the server address (single-host installs).
+export const buildWikiWebBaseUrl = (request: FastifyRequest): string => {
+  if (config.web) {
+    return `${config.web.protocol}://${config.web.domain}`;
+  }
 
-export const buildWikiPathPrefix = (slug: string): string => {
-  const prefix = config.pathPrefix ? `/${config.pathPrefix}` : '';
-  return `${prefix}/wiki/${slug}`;
+  return generateUrl(request, '');
 };
+
+// Path of a published wiki in the web app.
+export const buildWikiReaderPath = (slug: string): string => `/wiki/${slug}`;
+
+// Address that gives access to a wiki published by link.
+export const buildWikiLinkUrl = (
+  request: FastifyRequest,
+  token: string
+): string => `${buildWikiWebBaseUrl(request)}/wiki/_/s/${token}`;
+
+export const mapWikiColors = (
+  publication: SelectWikiPublication
+): WikiColors => ({
+  accent: publication.accent_color,
+  background: publication.background_color,
+  text: publication.text_color,
+});
 
 export const mapWikiPublication = (
   publication: SelectWikiPublication,
@@ -85,31 +99,10 @@ export const mapWikiPublication = (
     slug: publication.slug,
     access: publication.access,
     homeNodeId: publication.home_node_id,
+    colors: mapWikiColors(publication),
     url: `${baseUrl}/wiki/${publication.slug}`,
     hasLink: publication.link_token_hash !== null,
     createdAt: publication.created_at.toISOString(),
     updatedAt: publication.updated_at?.toISOString() ?? null,
   };
-};
-
-export const readCookie = (
-  header: string | undefined,
-  name: string
-): string | null => {
-  if (!header) {
-    return null;
-  }
-
-  for (const part of header.split(';')) {
-    const [key, ...rest] = part.trim().split('=');
-    if (key === name) {
-      try {
-        return decodeURIComponent(rest.join('='));
-      } catch {
-        return null;
-      }
-    }
-  }
-
-  return null;
 };

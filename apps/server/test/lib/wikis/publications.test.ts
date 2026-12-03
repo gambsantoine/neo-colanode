@@ -5,20 +5,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateId, IdType } from '@colanode/core';
 import { SelectWikiPublication } from '@colanode/server/data/schema';
 import {
-  buildServerBaseUrl,
-  buildWikiPathPrefix,
+  buildWikiLinkUrl,
+  buildWikiReaderPath,
+  buildWikiWebBaseUrl,
   generateWikiLinkToken,
   mapWikiPublication,
   parseWikiLinkToken,
-  readCookie,
   verifyWikiLinkToken,
-  wikiAccessCookieName,
-  wikiAccessCookiePath,
 } from '@colanode/server/lib/wikis/publications';
 
 const mockConfig = vi.hoisted(() => ({
   pathPrefix: undefined as string | undefined,
   publicUrl: undefined as string | undefined,
+  web: undefined as { domain: string; protocol: string } | undefined,
 }));
 
 vi.mock('@colanode/server/lib/config', () => ({ config: mockConfig }));
@@ -33,6 +32,9 @@ const publication = (
   slug: 'docs',
   access: 'public',
   home_node_id: null,
+  accent_color: null,
+  background_color: null,
+  text_color: null,
   link_token_hash: null,
   link_token_salt: null,
   created_at: new Date('2026-01-02T03:04:05.000Z'),
@@ -43,14 +45,21 @@ const publication = (
 });
 
 const request = (values: {
-  protocol: string;
-  hostname: string;
+  protocol?: string;
+  hostname?: string;
   port?: number;
-}): FastifyRequest => values as unknown as FastifyRequest;
+}): FastifyRequest =>
+  ({
+    protocol: 'https',
+    hostname: 'example.com',
+    port: 443,
+    ...values,
+  }) as unknown as FastifyRequest;
 
 beforeEach(() => {
   mockConfig.pathPrefix = undefined;
   mockConfig.publicUrl = undefined;
+  mockConfig.web = undefined;
 });
 
 describe('wiki link tokens', () => {
@@ -144,49 +153,64 @@ describe('wiki link tokens', () => {
   });
 });
 
-describe('buildServerBaseUrl', () => {
-  it('omits default ports', () => {
+describe('buildWikiWebBaseUrl', () => {
+  it('uses the configured web app address', () => {
+    mockConfig.web = { domain: 'colanode.example.com', protocol: 'https' };
     expect(
-      buildServerBaseUrl(
+      buildWikiWebBaseUrl(
+        request({ protocol: 'http', hostname: 'api.internal', port: 3000 })
+      )
+    ).toBe('https://colanode.example.com');
+  });
+
+  it('falls back to the server address without a web app configured', () => {
+    expect(
+      buildWikiWebBaseUrl(
         request({ protocol: 'https', hostname: 'example.com', port: 443 })
       )
     ).toBe('https://example.com');
     expect(
-      buildServerBaseUrl(
-        request({ protocol: 'http', hostname: 'example.com', port: 80 })
-      )
-    ).toBe('http://example.com');
-    expect(
-      buildServerBaseUrl(request({ protocol: 'http', hostname: 'example.com' }))
-    ).toBe('http://example.com');
-  });
-
-  it('keeps custom ports', () => {
-    expect(
-      buildServerBaseUrl(
+      buildWikiWebBaseUrl(
         request({ protocol: 'http', hostname: 'localhost', port: 3000 })
       )
     ).toBe('http://localhost:3000');
   });
 
-  it('appends the configured path prefix', () => {
+  it('appends the path prefix of the server when it is the fallback', () => {
     mockConfig.pathPrefix = 'colanode';
     expect(
-      buildServerBaseUrl(
+      buildWikiWebBaseUrl(
         request({ protocol: 'https', hostname: 'example.com', port: 8443 })
       )
     ).toBe('https://example.com:8443/colanode');
   });
+
+  it('prefers the configured public address over the Host header', () => {
+    mockConfig.publicUrl = 'https://api.example.com/';
+    mockConfig.pathPrefix = 'colanode';
+    expect(
+      buildWikiWebBaseUrl(
+        request({ protocol: 'http', hostname: 'attacker.test', port: 80 })
+      )
+    ).toBe('https://api.example.com/colanode');
+  });
 });
 
-describe('buildWikiPathPrefix', () => {
-  it('builds the wiki path without prefix', () => {
-    expect(buildWikiPathPrefix('docs')).toBe('/wiki/docs');
-  });
-
-  it('builds the wiki path with the configured prefix', () => {
+describe('buildWikiReaderPath', () => {
+  it('builds the path of the wiki in the web app, without the server prefix', () => {
+    expect(buildWikiReaderPath('docs')).toBe('/wiki/docs');
     mockConfig.pathPrefix = 'app';
-    expect(buildWikiPathPrefix('docs')).toBe('/app/wiki/docs');
+    expect(buildWikiReaderPath('docs')).toBe('/wiki/docs');
+  });
+});
+
+describe('buildWikiLinkUrl', () => {
+  it('points the access link at the web app', () => {
+    mockConfig.web = { domain: 'colanode.example.com', protocol: 'https' };
+    const { token } = generateWikiLinkToken(wikiId);
+    expect(buildWikiLinkUrl(request({}), token)).toBe(
+      `https://colanode.example.com/wiki/_/s/${token}`
+    );
   });
 });
 
@@ -197,6 +221,7 @@ describe('mapWikiPublication', () => {
       slug: 'docs',
       access: 'public',
       homeNodeId: null,
+      colors: { accent: null, background: null, text: null },
       url: 'https://x.test/p/wiki/docs',
       hasLink: false,
       createdAt: '2026-01-02T03:04:05.000Z',
@@ -224,66 +249,20 @@ describe('mapWikiPublication', () => {
   });
 });
 
-describe('readCookie', () => {
-  it('names the access cookie after the wiki and scopes it to all wikis', () => {
-    expect(wikiAccessCookieName('wiki1')).toBe('colanode_wiki_wiki1');
-    expect(wikiAccessCookiePath()).toBe('/wiki/');
-  });
-
-  it('returns null without header', () => {
-    expect(readCookie(undefined, 'a')).toBeNull();
-    expect(readCookie('', 'a')).toBeNull();
-  });
-
-  it('finds a cookie among others, ignoring spaces', () => {
-    expect(readCookie('a=1;  b=2 ; c=3', 'b')).toBe('2');
-    expect(readCookie('a=1', 'a')).toBe('1');
-  });
-
-  it('returns null when the cookie is absent', () => {
-    expect(readCookie('a=1; b=2', 'c')).toBeNull();
-  });
-
-  it('does not match a cookie whose name only starts with the name', () => {
-    expect(readCookie('colanode_wiki_old=x', 'colanode_wiki')).toBeNull();
-  });
-
-  it('keeps equal signs inside the value', () => {
-    expect(readCookie('t=abc==; x=1', 't')).toBe('abc==');
-  });
-
-  it('decodes the value', () => {
-    expect(readCookie('t=a%20b%3Bc', 't')).toBe('a b;c');
-  });
-
-  it('returns an empty value for a cookie without value', () => {
-    expect(readCookie('t', 't')).toBe('');
-    expect(readCookie('t=', 't')).toBe('');
-  });
-
-  it('returns null for a malformed encoded value', () => {
-    expect(readCookie('t=%E0%A4%A', 't')).toBeNull();
-  });
-
-  it('returns the first matching cookie', () => {
-    expect(readCookie('t=first; t=second', 't')).toBe('first');
-  });
-});
-
-describe('configured public address', () => {
-  it('prefers the configured public address over the Host header', () => {
-    mockConfig.publicUrl = 'https://api.example.com/';
-    mockConfig.pathPrefix = 'colanode';
-    const request = {
-      protocol: 'http',
-      hostname: 'attacker.test',
-      port: 80,
-    } as unknown as Parameters<typeof buildServerBaseUrl>[0];
-
-    expect(buildServerBaseUrl(request)).toBe(
-      'https://api.example.com/colanode'
+describe('wiki colors', () => {
+  it('maps the chosen colors of a publication', () => {
+    const output = mapWikiPublication(
+      publication({
+        accent_color: '#ff0000',
+        background_color: '#111111',
+        text_color: null,
+      }),
+      'http://localhost:3000'
     );
-    mockConfig.publicUrl = undefined;
-    mockConfig.pathPrefix = undefined;
+    expect(output.colors).toEqual({
+      accent: '#ff0000',
+      background: '#111111',
+      text: null,
+    });
   });
 });

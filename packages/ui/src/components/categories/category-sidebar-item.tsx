@@ -28,6 +28,7 @@ interface CategorySidebarItemProps {
   spaceId: string;
   previousId: string | null;
   allowChannels?: boolean;
+  allowDatabases?: boolean;
 }
 
 export const CategorySidebarItem = ({
@@ -36,6 +37,7 @@ export const CategorySidebarItem = ({
   spaceId,
   previousId,
   allowChannels = true,
+  allowDatabases = true,
 }: CategorySidebarItemProps) => {
   const workspace = useWorkspace();
   const [open, setOpen] = useState(true);
@@ -122,6 +124,7 @@ export const CategorySidebarItem = ({
           <CategorySidebarDropdown
             category={category}
             allowChannels={allowChannels}
+            allowDatabases={allowDatabases}
           />
         </div>
         <CollapsibleContent>

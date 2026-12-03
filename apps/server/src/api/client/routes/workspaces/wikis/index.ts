@@ -24,7 +24,9 @@ import {
   forgetWikiCaches,
 } from '@colanode/server/lib/wikis/cleanup';
 import {
-  buildServerBaseUrl,
+  buildWikiLinkUrl,
+  buildWikiWebBaseUrl,
+  generateInternalWikiSlug,
   generateWikiLinkToken,
   mapWikiPublication,
 } from '@colanode/server/lib/wikis/publications';
@@ -133,7 +135,7 @@ export const wikiRoutes: FastifyPluginCallbackZod = (instance, _, done) => {
       const publication = await fetchPublication(request.params.wikiId);
       return {
         publication: publication
-          ? mapWikiPublication(publication, buildServerBaseUrl(request))
+          ? mapWikiPublication(publication, buildWikiWebBaseUrl(request))
           : null,
       };
     },
@@ -159,23 +161,34 @@ export const wikiRoutes: FastifyPluginCallbackZod = (instance, _, done) => {
         return reply;
       }
 
-      const slug = request.body.slug.trim().toLowerCase();
-      if (!isValidWikiSlug(slug)) {
-        return reply.code(400).send({
-          code: ApiErrorCode.WikiSlugInvalid,
-          message:
-            'The address can use lowercase letters, digits and dashes (3 to 64 characters).',
-        });
-      }
-
-      if (await isSlugTaken(slug, wikiId)) {
-        return reply.code(409).send({
-          code: ApiErrorCode.WikiSlugTaken,
-          message: 'This address is already used by another wiki.',
-        });
-      }
-
       const existing = await fetchPublication(wikiId);
+      const access = request.body.access;
+
+      // Only a public wiki has a chosen address. A wiki shared by link keeps
+      // its internal one, or gets a new one when it was public before.
+      let slug: string;
+      if (access === 'public') {
+        slug = (request.body.slug ?? '').trim().toLowerCase();
+        if (!isValidWikiSlug(slug)) {
+          return reply.code(400).send({
+            code: ApiErrorCode.WikiSlugInvalid,
+            message:
+              'The address can use lowercase letters, digits and dashes (3 to 64 characters).',
+          });
+        }
+
+        if (await isSlugTaken(slug, wikiId)) {
+          return reply.code(409).send({
+            code: ApiErrorCode.WikiSlugTaken,
+            message: 'This address is already used by another wiki.',
+          });
+        }
+      } else {
+        slug =
+          existing?.access === 'link'
+            ? existing.slug
+            : generateInternalWikiSlug();
+      }
 
       // The home page is kept when the request does not mention it.
       const homeNodeId =
@@ -195,9 +208,26 @@ export const wikiRoutes: FastifyPluginCallbackZod = (instance, _, done) => {
         });
       }
 
+      // Colors are kept when the request does not mention them; a `null`
+      // brings a color back to the default theme.
+      const colors = request.body.colors ?? {};
+      const colorValues = {
+        accent_color:
+          colors.accent === undefined
+            ? (existing?.accent_color ?? null)
+            : (colors.accent?.toLowerCase() ?? null),
+        background_color:
+          colors.background === undefined
+            ? (existing?.background_color ?? null)
+            : (colors.background?.toLowerCase() ?? null),
+        text_color:
+          colors.text === undefined
+            ? (existing?.text_color ?? null)
+            : (colors.text?.toLowerCase() ?? null),
+      };
+
       const now = new Date();
       const userId = request.workspace.user.id;
-      const access = request.body.access;
       const slugChanged = existing !== undefined && existing.slug !== slug;
 
       let publication: SelectWikiPublication;
@@ -210,6 +240,7 @@ export const wikiRoutes: FastifyPluginCallbackZod = (instance, _, done) => {
                   slug,
                   access,
                   home_node_id: homeNodeId,
+                  ...colorValues,
                   // A public wiki needs no secret: going back to link mode
                   // later starts with a new link, old readers are out.
                   ...(access === 'public'
@@ -229,6 +260,7 @@ export const wikiRoutes: FastifyPluginCallbackZod = (instance, _, done) => {
                   slug,
                   access,
                   home_node_id: homeNodeId,
+                  ...colorValues,
                   created_at: now,
                   created_by: userId,
                 })
@@ -255,7 +287,7 @@ export const wikiRoutes: FastifyPluginCallbackZod = (instance, _, done) => {
       }
 
       await forgetWikiCaches([wikiId]);
-      return mapWikiPublication(publication, buildServerBaseUrl(request));
+      return mapWikiPublication(publication, buildWikiWebBaseUrl(request));
     },
   });
 
@@ -321,7 +353,7 @@ export const wikiRoutes: FastifyPluginCallbackZod = (instance, _, done) => {
         .execute();
 
       await forgetWikiCaches([wikiId]);
-      return { linkUrl: `${buildServerBaseUrl(request)}/s/${token}` };
+      return { linkUrl: buildWikiLinkUrl(request, token) };
     },
   });
 

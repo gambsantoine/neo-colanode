@@ -34,7 +34,7 @@ import {
   isApiIpRateLimited,
   isApiKeyRateLimited,
 } from '@colanode/server/lib/rate-limits';
-import { buildWikiPathPrefix } from '@colanode/server/lib/wikis/publications';
+import { buildWikiReaderPath } from '@colanode/server/lib/wikis/publications';
 
 const escapeLikePattern = (value: string) =>
   `%${value.replace(/[\\%_]/g, '\\$&')}%`;
@@ -237,7 +237,7 @@ export const apiRepository: ApiRepository = {
       wikiId: publication.wiki_id,
       slug: publication.slug,
       access: publication.access,
-      path: buildWikiPathPrefix(publication.slug),
+      path: buildWikiReaderPath(publication.slug),
     };
   },
   listNodes: async (access, spaceId, filters, page) => {

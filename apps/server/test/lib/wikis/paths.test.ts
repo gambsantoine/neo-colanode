@@ -18,7 +18,7 @@ const node = (
 describe('WIKI_ROUTABLE_TYPES', () => {
   it('contains the routable node types only', () => {
     expect([...WIKI_ROUTABLE_TYPES].sort()).toEqual(
-      ['category', 'database', 'folder', 'page', 'record'].sort()
+      ['category', 'folder', 'page'].sort()
     );
   });
 });
@@ -48,11 +48,11 @@ describe('baseSlugForNode', () => {
     expect(
       baseSlugForNode({
         id: 'a',
-        type: 'database',
+        type: 'folder',
         parentId: 'w',
         name: undefined as unknown as string,
       })
-    ).toBe('database');
+    ).toBe('folder');
   });
 });
 
@@ -154,6 +154,7 @@ describe('computeWikiTree', () => {
       node('file', 'w', 'Image', { type: 'file' }),
       node('orphan', null, 'Orphan'),
       node('cat', 'w', 'Catégorie', { type: 'category' }),
+      // Databases are not allowed in wikis: they never get an address.
       node('db', 'cat', 'Base', { type: 'database' }),
       node('rec', 'db', 'Ligne', { type: 'record' }),
       node('dir', 'w', 'Dossier', { type: 'folder' }),
@@ -163,7 +164,8 @@ describe('computeWikiTree', () => {
     expect(tree.paths.has('file')).toBe(false);
     expect(tree.paths.has('orphan')).toBe(false);
     expect(tree.byId.has('chan')).toBe(true);
-    expect(tree.paths.get('rec')).toBe('categorie/base/ligne');
+    expect(tree.paths.has('db')).toBe(false);
+    expect(tree.paths.has('rec')).toBe(false);
     expect(tree.paths.get('dir')).toBe('dossier');
   });
 

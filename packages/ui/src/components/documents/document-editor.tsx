@@ -7,7 +7,7 @@ import {
   useEditor,
 } from '@tiptap/react';
 import { debounce, isEqual } from 'lodash-es';
-import { Fragment, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -24,6 +24,7 @@ import {
 import { RichTextContent, richTextContentSchema } from '@colanode/core';
 import { encodeState, YDoc } from '@colanode/crdt';
 import { DocumentActionsBar } from '@colanode/ui/components/documents/document-actions-bar';
+import { NodeContext } from '@colanode/ui/contexts/node';
 import { useWorkspace } from '@colanode/ui/contexts/workspace';
 import {
   BlockquoteCommand,
@@ -196,6 +197,8 @@ export const DocumentEditor = ({
   autoFocus,
 }: DocumentEditorProps) => {
   const workspace = useWorkspace();
+  // Wikis are documentation: databases cannot be inserted there.
+  const inWiki = useContext(NodeContext)?.root.type === 'wiki';
 
   const hasPendingChanges = useRef(false);
   const revisionRef = useRef(state?.revision ?? 0);
@@ -310,8 +313,7 @@ export const DocumentEditor = ({
             CodeBlockCommand,
             OrderedListCommand,
             TableCommand,
-            DatabaseInlineCommand,
-            DatabaseCommand,
+            ...(inWiki ? [] : [DatabaseInlineCommand, DatabaseCommand]),
             DividerCommand,
             PlantUmlCommand,
             TodoCommand,

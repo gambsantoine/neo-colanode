@@ -22,12 +22,7 @@ export const wikiAttributesSchema = z.object({
 export type WikiAttributes = z.infer<typeof wikiAttributesSchema>;
 
 // Node types that can live in a wiki (directly or nested).
-export const WIKI_CHILD_TYPES = [
-  'page',
-  'category',
-  'folder',
-  'database',
-] as const;
+export const WIKI_CHILD_TYPES = ['page', 'category', 'folder'] as const;
 
 export const wikiModel: NodeModel = {
   type: 'wiki',

@@ -1,12 +1,15 @@
-import { WikiAccess, WikiPublicationOutput } from '@colanode/core';
+import { WikiAccess, WikiColors, WikiPublicationOutput } from '@colanode/core';
 
 export type WikiPublicationUpdateMutationInput = {
   type: 'wiki.publication.update';
   userId: string;
   wikiId: string;
-  slug: string;
+  // Public wikis only.
+  slug?: string;
   access: WikiAccess;
   homeNodeId?: string | null;
+  // Left out: the colors are kept.
+  colors?: Partial<WikiColors>;
 };
 
 export type WikiPublicationUpdateMutationOutput = WikiPublicationOutput;

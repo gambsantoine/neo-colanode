@@ -76,13 +76,15 @@ export const SpaceSidebarDropdown = ({ space }: SpaceSidebarDropdownProps) => {
               <span>Add channel</span>
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onSelect={() => setOpenCreateDatabase(true)}
-            className="flex flex-row items-center gap-2 cursor-pointer"
-          >
-            <Database className="size-4" />
-            <span>Add database</span>
-          </DropdownMenuItem>
+          {space.type === 'space' && (
+            <DropdownMenuItem
+              onSelect={() => setOpenCreateDatabase(true)}
+              className="flex flex-row items-center gap-2 cursor-pointer"
+            >
+              <Database className="size-4" />
+              <span>Add database</span>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => setOpenCreateFolder(true)}
             className="flex flex-row items-center gap-2 cursor-pointer"

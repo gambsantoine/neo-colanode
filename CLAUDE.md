@@ -184,7 +184,7 @@ Each node type (space, page, database, message, etc.) defines:
 **Example Node Types:**
 
 - `space` - Top-level container
-- `wiki` - Top-level documentation container (no channels); can be published on the web by the server (`wiki_publications`, `apps/server/src/lib/wikis/`)
+- `wiki` - Top-level documentation container (no channels); can be published (`wiki_publications`). The server (`apps/server/src/lib/wikis/`, `api/public/wiki-routes.ts`) only serves JSON content under `/public/wikis/:slug/*` (site+nav, `page?path=`, `files`, `access/resolve`; secret in the `X-Wiki-Token` header, no cookie, no HTML). The reader is a lightweight route of `apps/web` (`src/wiki/`, `/wiki/<slug>/…`, no search, no forms: a `link` wiki is opened by its random secret at `/wiki/_/s/<token>`, a `public` wiki by its unique slug), opened before the local-first app boots. Databases are forbidden in wikis (`databaseModel.canCreate`) and never published; colors (`accent_color`, `background_color`, `text_color`) are set per publication and applied by `apps/web/src/wiki/theme.ts`. Shared output types live in `packages/core/src/types/wikis.ts`
 - `page` - Rich text document
 - `database` - Structured data with custom fields and views
 - `record` - Database row
@@ -215,7 +215,7 @@ The config system supports special prefixes for dynamic value loading:
 - `file://path/to/file` - Reads and inlines file contents at runtime (useful for certificates/secrets)
 - Direct values - Plain strings/numbers/booleans in JSON
 
-`publicUrl` (optional) is the public address of the server, used for the links of published wikis; without it they are built from the request Host header.
+`web.domain`/`web.protocol` (optional) is the address of the web app: the links of published wikis and their access links point there (without it, to the server address, i.e. `publicUrl` or the request Host header). Add the web origin to `cors.origin`: readers call the content API from the browser.
 
 **Example:**
 ```json
